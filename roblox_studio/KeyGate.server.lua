@@ -1,51 +1,100 @@
--- Place this Script in ServerScriptService in your own Roblox Studio experience.
+-- Roblox Studio only. Place in ServerScriptService.
 -- Enable HttpService requests in Game Settings > Security.
--- This is for Roblox Studio / official Roblox APIs, not third-party executors.
+-- Configure API_BASE to your deployed HTTPS wealihub API.
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local API_BASE = "https://YOUR-HTTPS-WEALIHUB-API.example"
-local KEY_ATTRIBUTE = "WealiHubKey"
+local RECHECK_SECONDS = 60
+
+local remote = ReplicatedStorage:FindFirstChild("WealiHubActivateKey")
+if not remote then
+    remote = Instance.new("RemoteFunction")
+    remote.Name = "WealiHubActivateKey"
+    remote.Parent = ReplicatedStorage
+end
+
+local activeKeys = {}
 
 local function verifyKey(key)
     if type(key) ~= "string" or #key < 12 or #key > 160 then
-        return false
+        return { valid = false, reason = "invalid_key" }
     end
 
     local ok, response = pcall(function()
         return HttpService:RequestAsync({
             Url = API_BASE .. "/runtime/verify",
             Method = "POST",
-            Headers = {
-                ["Content-Type"] = "application/json"
-            },
+            Headers = { ["Content-Type"] = "application/json" },
             Body = HttpService:JSONEncode({ key = key })
         })
     end)
 
     if not ok or not response.Success then
-        return false
+        return { valid = false, reason = "service_unavailable" }
     end
 
     local decodedOk, decoded = pcall(function()
         return HttpService:JSONDecode(response.Body)
     end)
-
-    return decodedOk and decoded.valid == true
+    if not decodedOk or type(decoded) ~= "table" then
+        return { valid = false, reason = "bad_response" }
+    end
+    return decoded
 end
 
--- Call this from your own server-side game logic after securely obtaining
--- a player's key. Never trust a client-side "valid" flag.
-local function authorizePlayer(player, submittedKey)
-    local valid = verifyKey(submittedKey)
-    player:SetAttribute("WealiHubKeyValid", valid)
-    return valid
-end
+remote.OnServerInvoke = function(player, submittedKey)
+    local result = verifyKey(submittedKey)
+    if result.valid ~= true then
+        activeKeys[player.UserId] = nil
+        player:SetAttribute("WealiHubAuthorized", false)
+        return {
+            valid = false,
+            reason = result.reason or "invalid_key",
+            message = result.reason == "expired" and "Ключ истёк."
+                or result.reason == "revoked" and "Ключ отозван."
+                or "Ключ недействителен или сервер лицензий недоступен."
+        }
+    end
 
-_G.WealiHubVerifyKey = verifyKey
-_G.WealiHubAuthorizePlayer = authorizePlayer
+    activeKeys[player.UserId] = {
+        key = submittedKey,
+        expiresAt = result.expires_at,
+        checkedAt = os.clock()
+    }
+    player:SetAttribute("WealiHubAuthorized", true)
+    player:SetAttribute("WealiHubExpiresAt", result.expires_at or 0)
+
+    return {
+        valid = true,
+        expiresAt = result.expires_at,
+        serverTime = result.server_time,
+        perpetual = result.perpetual == true
+    }
+end
 
 Players.PlayerRemoving:Connect(function(player)
-    player:SetAttribute("WealiHubKeyValid", nil)
+    activeKeys[player.UserId] = nil
+end)
+
+-- Re-check periodically so a developer revocation takes effect during a session.
+task.spawn(function()
+    while true do
+        task.wait(RECHECK_SECONDS)
+        for _, player in ipairs(Players:GetPlayers()) do
+            local record = activeKeys[player.UserId]
+            if record then
+                local result = verifyKey(record.key)
+                if result.valid ~= true then
+                    activeKeys[player.UserId] = nil
+                    player:SetAttribute("WealiHubAuthorized", false)
+                    player:SetAttribute("WealiHubExpiresAt", 0)
+                else
+                    player:SetAttribute("WealiHubExpiresAt", result.expires_at or 0)
+                end
+            end
+        end
+    end
 end)
