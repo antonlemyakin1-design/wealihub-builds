@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.error
+import urllib.request
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from pathlib import Path
@@ -37,6 +39,8 @@ class WealiHubApp:
         self.modules = ModuleManager(RESOURCE_DIR / "modules", DATA_DIR / "module_state.json")
         self.modules.discover()
         self.vars: dict[str, tk.Variable] = {}
+        self.runtime_admin_token: str | None = None
+        self.runtime_tree: ttk.Treeview | None = None
         self.active_page = "Dashboard"
         self.log_path = DATA_DIR / "activity.log"
         self.status = tk.StringVar(value="Локальная конфигурация готова")
@@ -80,7 +84,7 @@ class WealiHubApp:
         tk.Label(side, text="WORKSPACE", bg=self.PANEL, fg="#667590",
                  font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=20, pady=(0, 8))
         self.nav = {}
-        for page in ("Dashboard", "Farming", "Stands", "Player", "Assets", "Profiles", "Modules", "Developer", "Settings", "Logs", "About"):
+        for page in ("Dashboard", "Farming", "Stands", "Player", "Assets", "Profiles", "Modules", "Runtime", "Developer", "Settings", "Logs", "About"):
             b = tk.Button(side, text="  " + page, anchor="w", relief="flat", bd=0,
                           padx=16, pady=10, cursor="hand2", bg=self.PANEL, fg=self.MUTED,
                           activebackground=self.PANEL2, activeforeground=self.TEXT,
@@ -136,7 +140,7 @@ class WealiHubApp:
             "Dashboard": self.page_dashboard, "Farming": self.page_farming,
             "Stands": self.page_stands, "Player": self.page_player,
             "Assets": self.page_assets, "Profiles": self.page_profiles, "Modules": self.page_modules,
-            "Developer": self.page_developer, "Settings": self.page_settings,
+            "Runtime": self.page_runtime, "Developer": self.page_developer, "Settings": self.page_settings,
             "Logs": self.page_logs, "About": self.page_about,
         }[page]
         handler()
@@ -382,6 +386,146 @@ class WealiHubApp:
         self.slider(p, "settings", "fps", "FPS Limit", 10, 240)
         self.check(p, "settings", "fps_booster", "FPS Booster")
         self.save_button()
+
+    def _runtime_api_request(self, path: str, method: str = "GET", payload: dict | None = None):
+        host = os.environ.get("WEALIHUB_API_HOST", "127.0.0.1")
+        port = os.environ.get("WEALIHUB_API_PORT", "8765")
+        base = f"http://{host}:{port}"
+        if not self.runtime_admin_token:
+            password = os.environ.get("WEALIHUB_ADMIN_PASSWORD", "")
+            if not password:
+                raise RuntimeError("Пароль разработчика не задан. Перезапустите приложение и задайте пароль.")
+            login_data = json.dumps({"password": password}).encode("utf-8")
+            login_req = urllib.request.Request(
+                base + "/admin/login", data=login_data,
+                headers={"Content-Type": "application/json"}, method="POST"
+            )
+            try:
+                with urllib.request.urlopen(login_req, timeout=4) as response:
+                    self.runtime_admin_token = json.loads(response.read().decode("utf-8"))["token"]
+            except (urllib.error.URLError, urllib.error.HTTPError, KeyError, json.JSONDecodeError) as exc:
+                raise RuntimeError(f"Не удалось войти в Runtime API: {exc}") from exc
+
+        body = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            base + path, data=body, method=method,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + self.runtime_admin_token,
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=4) as response:
+                raw = response.read().decode("utf-8")
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            if exc.code == 401:
+                self.runtime_admin_token = None
+            raise RuntimeError(f"Runtime API ({exc.code}): {detail}") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"Runtime API недоступен: {exc}") from exc
+
+    def page_runtime(self):
+        self.heading(
+            "Runtime Instances",
+            "Управление экземплярами Runtime, heartbeat и синхронизацией конфигураций. "
+            "Секрет Runtime показывается только один раз при создании."
+        )
+        controls = self.panel(title="Управление")
+        row = tk.Frame(controls, bg=self.PANEL)
+        row.pack(fill="x", padx=14, pady=(0, 12))
+        tk.Button(row, text="Обновить", command=self.refresh_runtimes,
+                  bg=self.PANEL2, fg=self.TEXT, relief="flat", padx=12, pady=8).pack(side="left", padx=3)
+        tk.Button(row, text="Создать Runtime", command=self.create_runtime,
+                  bg=self.ACCENT, fg="white", relief="flat", padx=12, pady=8).pack(side="left", padx=3)
+        tk.Button(row, text="Опубликовать конфигурацию", command=self.publish_runtime_config,
+                  bg=self.PANEL2, fg=self.TEXT, relief="flat", padx=12, pady=8).pack(side="left", padx=3)
+        tk.Button(row, text="Отключить выбранный", command=self.disable_runtime,
+                  bg=self.PANEL2, fg=self.TEXT, relief="flat", padx=12, pady=8).pack(side="left", padx=3)
+
+        table_panel = self.panel(title="Зарегистрированные экземпляры")
+        self.runtime_tree = ttk.Treeview(
+            table_panel, columns=("label", "status", "last_seen", "version"),
+            show="headings", height=12
+        )
+        for column, heading, width in (
+            ("label", "Runtime", 240), ("status", "Статус", 150),
+            ("last_seen", "Последний heartbeat (UTC)", 220), ("version", "Версия конфига", 130)
+        ):
+            self.runtime_tree.heading(column, text=heading)
+            self.runtime_tree.column(column, width=width, anchor="w")
+        self.runtime_tree.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        self.refresh_runtimes()
+
+    def refresh_runtimes(self):
+        if self.runtime_tree is None:
+            return
+        try:
+            result = self._runtime_api_request("/admin/runtimes")
+            for item in self.runtime_tree.get_children():
+                self.runtime_tree.delete(item)
+            for runtime in result.get("runtimes", []):
+                last_seen = runtime.get("last_seen_at")
+                stamp = datetime.fromtimestamp(last_seen).strftime("%Y-%m-%d %H:%M:%S") if last_seen else "—"
+                self.runtime_tree.insert(
+                    "", "end", iid=runtime["runtime_id"],
+                    values=(runtime["label"], runtime["status"], stamp, runtime["config_version"])
+                )
+            self.status.set(f"Runtime: {len(result.get('runtimes', []))} зарегистрировано")
+        except Exception as exc:
+            self.status.set("Runtime API недоступен")
+            messagebox.showerror("Runtime API", str(exc))
+
+    def create_runtime(self):
+        label = simpledialog.askstring("Новый Runtime", "Название экземпляра:", parent=self.root)
+        if not label:
+            return
+        try:
+            result = self._runtime_api_request("/admin/runtimes", "POST", {"label": label})
+            messagebox.showinfo(
+                "Секрет Runtime — сохраните его",
+                f"Runtime ID:\n{result['runtime_id']}\n\nТокен (показывается только один раз):\n{result['token']}"
+            )
+            self.log(f"Создан Runtime {label}")
+            self.refresh_runtimes()
+        except Exception as exc:
+            messagebox.showerror("Runtime API", str(exc))
+
+    def publish_runtime_config(self):
+        if self.runtime_tree is None:
+            return
+        selected = self.runtime_tree.selection()
+        if not selected:
+            messagebox.showinfo("Runtime", "Сначала выберите экземпляр Runtime.")
+            return
+        self._collect_vars()
+        self.store.save(self.config)
+        try:
+            result = self._runtime_api_request(
+                f"/admin/runtimes/{selected[0]}/config", "POST", {"config": self.config}
+            )
+            self.log(f"Опубликована конфигурация Runtime {selected[0]} v{result['version']}")
+            messagebox.showinfo("Runtime", f"Конфигурация опубликована. Версия: {result['version']}")
+            self.refresh_runtimes()
+        except Exception as exc:
+            messagebox.showerror("Runtime API", str(exc))
+
+    def disable_runtime(self):
+        if self.runtime_tree is None:
+            return
+        selected = self.runtime_tree.selection()
+        if not selected:
+            messagebox.showinfo("Runtime", "Сначала выберите экземпляр Runtime.")
+            return
+        if not messagebox.askyesno("Отключить Runtime", "Отключить выбранный Runtime? Его токен перестанет работать."):
+            return
+        try:
+            self._runtime_api_request(f"/admin/runtimes/{selected[0]}/disable", "POST", {})
+            self.log(f"Отключён Runtime {selected[0]}")
+            self.refresh_runtimes()
+        except Exception as exc:
+            messagebox.showerror("Runtime API", str(exc))
 
     def page_developer(self):
         self.heading("Developer", "Управление лицензиями и ключами.")
