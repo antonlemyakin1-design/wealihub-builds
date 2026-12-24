@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from pathlib import Path
@@ -13,7 +14,6 @@ DATA_DIR = data_dir()
 
 from core.module_manager import ModuleManager
 from developer_console import DeveloperConsole
-from control_center.key_service import start_background_server
 from control_center.config_store import ConfigStore, DEFAULT_CONFIG
 
 class WealiHubApp:
@@ -436,11 +436,33 @@ class WealiHubApp:
 
 
 def main():
-    try:
-        start_background_server()
-    except OSError as exc:
-        print(f"wealihub key API could not start: {exc}")
     root = tk.Tk()
+    admin_password = os.environ.get("WEALIHUB_ADMIN_PASSWORD", "")
+    if not admin_password:
+        admin_password = simpledialog.askstring(
+            "wealihub · Developer setup",
+            "Задайте пароль разработчика для управления лицензиями.\n"
+            "Пароль действует только до закрытия приложения.",
+            parent=root,
+            show="*",
+        ) or ""
+        if admin_password:
+            os.environ["WEALIHUB_ADMIN_PASSWORD"] = admin_password
+
+    if admin_password:
+        try:
+            from control_center import key_service
+            key_service.ADMIN_PASSWORD = admin_password
+            key_service.start_background_server()
+        except OSError as exc:
+            messagebox.showerror("License API", f"Не удалось запустить локальный API: {exc}", parent=root)
+    else:
+        messagebox.showwarning(
+            "Developer Console",
+            "Пароль не задан. Основные настройки доступны, но управление лицензиями отключено до следующего запуска.",
+            parent=root,
+        )
+
     app = WealiHubApp(root)
     root.protocol("WM_DELETE_WINDOW", app.close)
     root.mainloop()
