@@ -1,7 +1,0 @@
-{
-  "id": "profile_manager",
-  "name": "Profile Manager",
-  "description": "Создание и переключение локальных профилей",
-  "category": "System",
-  "version": "1.0"
-}
