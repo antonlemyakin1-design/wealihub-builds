@@ -1,0 +1,7 @@
+{
+  "id": "data_manager",
+  "name": "Data Manager",
+  "description": "Управление локальными данными и настройками",
+  "category": "Data",
+  "version": "1.0"
+}
