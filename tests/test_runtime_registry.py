@@ -63,6 +63,14 @@ class RuntimeRegistryTests(unittest.TestCase):
             self.registry.heartbeat(runtime_id, token, 1, now=1000)
         self.assertEqual(self.registry.list_runtimes(now=1000)[0]["status"], "disabled")
 
+    def test_validated_partial_config_does_not_mutate_shared_defaults(self):
+        config = validate_runtime_config({"farming": {"lucky_target": 8}})
+        config["stands"]["enabled"] = True
+        config["farming"]["never_sell"].append("test-only")
+        from control_center.config_store import DEFAULT_CONFIG
+        self.assertFalse(DEFAULT_CONFIG["stands"]["enabled"])
+        self.assertNotIn("test-only", DEFAULT_CONFIG["farming"]["never_sell"])
+
     def test_config_schema_rejects_unknown_fields_and_invalid_values(self):
         with self.assertRaises(RuntimeRegistryError):
             validate_runtime_config({"farming": {"execute_code": "print(1)"}})
