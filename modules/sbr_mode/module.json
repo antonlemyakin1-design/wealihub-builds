@@ -1,0 +1,8 @@
+{
+  "id": "sbr_mode",
+  "name": "SBR Mode",
+  "description": "Параметры режима Steel Ball Run: очередь, матч и тренировочный запуск в собственной игре.",
+  "category": "Gameplay",
+  "version": "1.0",
+  "integration": "roblox_studio_only"
+}
