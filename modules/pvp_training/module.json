@@ -1,8 +1,0 @@
-{
-  "id": "pvp_training",
-  "name": "PvP Training",
-  "description": "Настройки тренировочного режима и тестовых арен для собственной игры.",
-  "category": "Gameplay",
-  "version": "1.0",
-  "integration": "roblox_studio_only"
-}
