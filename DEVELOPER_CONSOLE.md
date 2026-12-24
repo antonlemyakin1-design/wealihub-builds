@@ -1,51 +1,46 @@
-# wealihub Developer Console
+# wealihub License System
 
-This is the first key-management implementation for wealihub 2.0.0.
+## License durations
 
-## Components
+The developer console creates keys for exactly:
+- 1 day
+- 7 days
+- 15 days
+- 30 days
+- Forever
 
-- \`control_center/key_service.py\`: SQLite-backed key API.
-- \`developer_console.py\`: password-protected desktop key manager.
-- \`roblox_studio/KeyGate.server.lua\`: server-side example for an experience you own in Roblox Studio. It is not an executor script.
+The expiry timestamp is calculated by the API using server UTC time. A forever key has a null expiry. Revoked keys stop validating. Runtime validation returns validity, server time, expiry and remaining seconds.
 
-## Start the API (Windows PowerShell)
+## Roblox Studio example
 
-Set a private developer password before starting the API:
+This implementation uses official Roblox Studio APIs, not a third-party executor.
+
+1. Deploy \`control_center/key_service.py\` on a trusted host with HTTPS.
+2. Set \`WEALIHUB_ADMIN_PASSWORD\` before starting the API.
+3. Set \`API_BASE\` in \`roblox_studio/KeyGate.server.lua\` to the deployed HTTPS API.
+4. Enable HttpService requests in your own Roblox experience.
+5. Put \`KeyGate.server.lua\` in \`ServerScriptService\`.
+6. Put \`KeyActivation.client.lua\` in \`StarterPlayer/StarterPlayerScripts\`.
+
+The LocalScript displays the activation window. The server script calls the license API and sets \`WealiHubAuthorized\` on the Player. It rechecks active keys every 60 seconds so revocations and expiry are enforced server-side. Your own server-side game features must check this attribute before granting licensed functionality.
+
+## Local developer setup
 
 \`\`\`powershell
 $env:WEALIHUB_ADMIN_PASSWORD = "use-a-long-unique-password"
 python -m control_center.key_service
 \`\`\`
 
-The API binds to 127.0.0.1:8765 by default. In another terminal:
+In a second terminal:
 
 \`\`\`powershell
 python developer_console.py
 \`\`\`
 
-Optional settings:
+The local API binds to 127.0.0.1:8765 by default. A Roblox server cannot reach your PC's localhost; deploy the API over HTTPS for a live experience.
 
-- \`WEALIHUB_API_HOST\` — defaults to \`127.0.0.1\`.
-- \`WEALIHUB_API_PORT\` — defaults to \`8765\`.
-- \`WEALIHUB_API_URL\` — desktop console API address.
-- \`WEALIHUB_ADMIN_PASSWORD\` — required; never hardcode it in source.
-- \`WEALIHUB_KEY_DB\` — SQLite database path.
+## Security notes
 
-## Key behavior
+The API stores only SHA-256 key hashes. The raw key is displayed once when generated. Do not embed admin credentials in Lua or a client script. The Roblox client only submits the key; validation happens on the server. Never authorize licensed functionality based only on client-side UI state.
 
-- Keys are generated with a cryptographically secure random generator.
-- Only SHA-256 hashes are stored in SQLite.
-- The raw key is shown once at creation; save it securely.
-- Keys can be listed, assigned labels, given an expiry, and revoked.
-- Runtime verification returns only whether the key is currently valid.
-- Admin bearer tokens expire after eight hours and are held in server memory.
-
-## Deployment requirements
-
-The local API is for development and desktop testing. A Roblox Studio server cannot reach your PC's localhost. For a live experience, deploy the API behind HTTPS on a trusted host, set a strong developer password, restrict administrative routes, configure backups and rate limits, and set \`API_BASE\` in the Lua example to that HTTPS address. Do not expose the development HTTP listener directly to the internet.
-
-The Lua example must be placed in ServerScriptService in your own Roblox Studio experience, with HttpService enabled. Do not put secret keys in a LocalScript or trust a client-side authorization result.
-
-## Current limitations
-
-This is an initial implementation, not a production-ready licensing platform. It still needs automated tests, request rate limiting, admin account provisioning/rotation, audit history, and hardened deployment configuration. No runtime injection or third-party executor integration is included.
+This is an initial implementation. Rate limiting, audit events, production deployment hardening and automated tests remain outstanding.
