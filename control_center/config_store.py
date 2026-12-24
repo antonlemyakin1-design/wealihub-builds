@@ -129,23 +129,29 @@ class ConfigStore:
     def list_profiles(self) -> list[str]:
         return sorted(path.stem for path in self.profiles_dir.glob("*.json"))
 
+    def _profile_path(self, name: str) -> Path:
+        safe = "".join(ch for ch in str(name).strip() if ch.isalnum() or ch in "-_ ").strip()
+        if not safe or safe != str(name).strip():
+            raise ValueError("Некорректное название профиля.")
+        path = (self.profiles_dir / f"{safe}.json").resolve()
+        if path.parent != self.profiles_dir.resolve():
+            raise ValueError("Путь профиля выходит за пределы каталога профилей.")
+        return path
+
     def save_profile(self, name: str, config: dict[str, Any]) -> Path:
-        safe = "".join(ch for ch in name.strip() if ch.isalnum() or ch in "-_ ").strip()
-        if not safe:
-            raise ValueError("Введите название профиля.")
-        path = self.profiles_dir / f"{safe}.json"
+        path = self._profile_path(name)
         self._atomic_write(path, self._merge(DEFAULT_CONFIG, config))
         return path
 
     def load_profile(self, name: str) -> dict[str, Any]:
-        path = self.profiles_dir / f"{name}.json"
+        path = self._profile_path(name)
         incoming = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(incoming, dict):
             raise ValueError("Некорректный файл профиля.")
         return self._merge(DEFAULT_CONFIG, incoming)
 
     def delete_profile(self, name: str) -> bool:
-        path = self.profiles_dir / f"{name}.json"
+        path = self._profile_path(name)
         try:
             path.unlink()
             return True
