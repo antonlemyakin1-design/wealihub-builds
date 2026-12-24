@@ -420,6 +420,7 @@ class WealiHubApp:
 
     def close(self):
         try:
+            self._collect_vars()
             self.store.save(self.config)
             self.store.save_session(self.config)
         finally:
