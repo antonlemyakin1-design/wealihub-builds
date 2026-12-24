@@ -43,4 +43,4 @@ The local API binds to 127.0.0.1:8765 by default. A Roblox server cannot reach y
 
 The API stores only SHA-256 key hashes. The raw key is displayed once when generated. Do not embed admin credentials in Lua or a client script. The Roblox client only submits the key; validation happens on the server. Never authorize licensed functionality based only on client-side UI state.
 
-This is an initial implementation. Rate limiting, audit events, production deployment hardening and automated tests remain outstanding.
+This is an initial implementation. Rate limiting, audit events and production deployment hardening remain outstanding. Unit tests are in `tests/test_license_service.py` and run through GitHub Actions on pushes and pull requests.
