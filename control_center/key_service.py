@@ -20,6 +20,8 @@ PORT = int(os.environ.get("WEALIHUB_API_PORT", "8765"))
 ADMIN_TOKENS: dict[str, float] = {}
 TOKEN_TTL = 8 * 60 * 60
 ALLOWED_DURATIONS = {1, 7, 15, 30}
+_SERVER: ThreadingHTTPServer | None = None
+_SERVER_THREAD = None
 
 
 def digest(value: str) -> str:
@@ -237,15 +239,33 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def start_background_server():
-    """Start the local API inside the desktop app; returns None if no admin password is configured."""
+    """Start one local API instance inside the desktop app."""
+    global _SERVER, _SERVER_THREAD
     if not ADMIN_PASSWORD:
         return None
+    if _SERVER is not None:
+        return _SERVER
     connect().close()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     import threading
     thread = threading.Thread(target=server.serve_forever, name="wealihub-key-api", daemon=True)
     thread.start()
+    _SERVER = server
+    _SERVER_THREAD = thread
     return server
+
+
+def stop_background_server():
+    """Stop the embedded API cleanly when the desktop application exits."""
+    global _SERVER, _SERVER_THREAD
+    server, thread = _SERVER, _SERVER_THREAD
+    _SERVER = None
+    _SERVER_THREAD = None
+    if server is not None:
+        server.shutdown()
+        server.server_close()
+    if thread is not None and thread.is_alive():
+        thread.join(timeout=3)
 
 
 def main():
