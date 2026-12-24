@@ -24,6 +24,10 @@ This implementation uses official Roblox Studio APIs, not a third-party executor
 
 The LocalScript displays the activation window. The server script calls the license API and sets \`WealiHubAuthorized\` on the Player. It rechecks active keys every 60 seconds so revocations and expiry are enforced server-side. Your own server-side game features must check this attribute before granting licensed functionality.
 
+## Desktop application setup
+
+При запуске `main.py` приложение запрашивает пароль разработчика, если `WEALIHUB_ADMIN_PASSWORD` не задана. Введённый пароль используется только в памяти текущего процесса и не сохраняется в файлах. Поэтому его потребуется ввести снова при следующем запуске. Если окно пароля закрыть или оставить пустым, основное приложение запустится, но Developer Console останется недоступна.
+
 ## Local developer setup
 
 \`\`\`powershell
