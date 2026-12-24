@@ -21,6 +21,15 @@ class ConfigStoreTests(unittest.TestCase):
         self.assertEqual(config["farming"]["lucky_target"], 9)
         self.assertEqual(config["player"]["walk_speed"], 16)
 
+    def test_loaded_config_does_not_mutate_shared_defaults(self):
+        original_speed = DEFAULT_CONFIG["player"]["walk_speed"]
+        original_never_sell = list(DEFAULT_CONFIG["farming"]["never_sell"])
+        config = self.store.load()
+        config["player"]["walk_speed"] = 123
+        config["farming"]["never_sell"].append("test-only-item")
+        self.assertEqual(DEFAULT_CONFIG["player"]["walk_speed"], original_speed)
+        self.assertEqual(DEFAULT_CONFIG["farming"]["never_sell"], original_never_sell)
+
     def test_save_and_load_round_trip(self):
         config = self.store.load()
         config["player"]["fly_speed"] = 83
