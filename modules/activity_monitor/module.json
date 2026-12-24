@@ -1,0 +1,7 @@
+{
+  "id": "activity_monitor",
+  "name": "Activity Monitor",
+  "description": "Локальный журнал активности приложения",
+  "category": "Tools",
+  "version": "1.0"
+}
