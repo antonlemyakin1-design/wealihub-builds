@@ -36,9 +36,20 @@ def connect() -> sqlite3.Connection:
             label TEXT NOT NULL,
             created_at INTEGER NOT NULL,
             expires_at INTEGER,
-            revoked_at INTEGER
+            revoked_at INTEGER,
+            duration_days INTEGER,
+            activated_at INTEGER
         )
     """)
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(license_keys)")}
+    if "duration_days" not in columns:
+        db.execute("ALTER TABLE license_keys ADD COLUMN duration_days INTEGER")
+    if "activated_at" not in columns:
+        db.execute("ALTER TABLE license_keys ADD COLUMN activated_at INTEGER")
+    # Preserve licenses created by the previous version: their term started at creation.
+    db.execute(
+        "UPDATE license_keys SET activated_at=created_at WHERE activated_at IS NULL AND duration_days IS NULL"
+    )
     db.commit()
     return db
 
@@ -48,16 +59,19 @@ def issue_key(label: str, days: int | None) -> tuple[str, dict]:
         raise ValueError("Duration must be 1, 7, 15, 30 days or forever.")
     raw_key = "WH-" + secrets.token_urlsafe(32)
     now = int(time.time())
-    expires = now + days * 86400 if days is not None else None
+    duration_value = days if days is not None else -1
     key_id = secrets.token_hex(8)
     with connect() as db:
         db.execute(
-            "INSERT INTO license_keys(id,key_hash,label,created_at,expires_at,revoked_at) VALUES(?,?,?,?,?,NULL)",
-            (key_id, digest(raw_key), label[:80], now, expires),
+            """INSERT INTO license_keys
+               (id,key_hash,label,created_at,expires_at,revoked_at,duration_days,activated_at)
+               VALUES(?,?,?,?,NULL,NULL,?,NULL)""",
+            (key_id, digest(raw_key), label[:80], now, duration_value),
         )
     return raw_key, {
         "id": key_id, "label": label[:80], "created_at": now,
-        "expires_at": expires, "duration_days": days, "status": "active"
+        "expires_at": None, "duration_days": days,
+        "status": "not_activated"
     }
 
 
@@ -65,14 +79,27 @@ def list_keys() -> list[dict]:
     now = int(time.time())
     with connect() as db:
         rows = db.execute(
-            "SELECT id,label,created_at,expires_at,revoked_at FROM license_keys ORDER BY created_at DESC"
+            """SELECT id,label,created_at,expires_at,revoked_at,duration_days,activated_at
+               FROM license_keys ORDER BY created_at DESC"""
         ).fetchall()
     result = []
     for row in rows:
-        status = "revoked" if row["revoked_at"] else (
-            "expired" if row["expires_at"] and row["expires_at"] <= now else "active"
-        )
-        result.append({**dict(row), "status": status})
+        if row["revoked_at"]:
+            status = "revoked"
+        elif row["activated_at"] is None:
+            status = "not_activated"
+        elif row["expires_at"] and row["expires_at"] <= now:
+            status = "expired"
+        else:
+            status = "active"
+        item = dict(row)
+        if item["duration_days"] == -1:
+            item["duration_days"] = None
+            item["perpetual"] = True
+        else:
+            item["perpetual"] = False
+        item["status"] = status
+        result.append(item)
     return result
 
 
@@ -90,26 +117,45 @@ def verify_key(raw_key: str) -> dict:
         return {"valid": False, "reason": "invalid_key"}
     now = int(time.time())
     with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute(
-            "SELECT expires_at,revoked_at FROM license_keys WHERE key_hash=?",
+            """SELECT expires_at,revoked_at,duration_days,activated_at
+               FROM license_keys WHERE key_hash=?""",
             (digest(raw_key),),
         ).fetchone()
-    if not row:
-        return {"valid": False, "reason": "invalid_key", "server_time": now}
-    if row["revoked_at"] is not None:
-        return {"valid": False, "reason": "revoked", "server_time": now}
-    expires_at = row["expires_at"]
+        if not row:
+            db.commit()
+            return {"valid": False, "reason": "invalid_key", "server_time": now}
+        if row["revoked_at"] is not None:
+            db.commit()
+            return {"valid": False, "reason": "revoked", "server_time": now}
+
+        activated_at = row["activated_at"]
+        expires_at = row["expires_at"]
+        duration_days = row["duration_days"]
+
+        # Start the license clock exactly once, on first successful activation.
+        if activated_at is None:
+            activated_at = now
+            expires_at = None if duration_days == -1 else now + int(duration_days) * 86400
+            db.execute(
+                "UPDATE license_keys SET activated_at=?,expires_at=? WHERE key_hash=? AND activated_at IS NULL",
+                (activated_at, expires_at, digest(raw_key)),
+            )
+        db.commit()
+
     if expires_at is not None and expires_at <= now:
         return {"valid": False, "reason": "expired", "server_time": now, "expires_at": expires_at}
     return {
         "valid": True, "reason": "ok", "server_time": now,
-        "expires_at": expires_at, "remaining_seconds": (expires_at - now) if expires_at else None,
+        "activated_at": activated_at, "expires_at": expires_at,
+        "remaining_seconds": (expires_at - now) if expires_at else None,
         "perpetual": expires_at is None
     }
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "wealihub-key-api/1.1"
+    server_version = "wealihub-key-api/1.2"
 
     def log_message(self, fmt, *args):
         print("[wealihub-api]", fmt % args)
