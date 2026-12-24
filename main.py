@@ -6,13 +6,15 @@ from tkinter import ttk, messagebox, simpledialog
 from pathlib import Path
 from datetime import datetime
 
+from control_center.paths import data_dir, resource_dir
+
+RESOURCE_DIR = resource_dir()
+DATA_DIR = data_dir()
+
 from core.module_manager import ModuleManager
 from developer_console import DeveloperConsole
 from control_center.key_service import start_background_server
 from control_center.config_store import ConfigStore, DEFAULT_CONFIG
-
-ROOT = Path(__file__).resolve().parent
-DATA_DIR = ROOT / "data"
 
 class WealiHubApp:
     BG = "#0b1020"
@@ -32,7 +34,7 @@ class WealiHubApp:
         self.root.configure(bg=self.BG)
         self.store = ConfigStore(DATA_DIR)
         self.config = self.store.load()
-        self.modules = ModuleManager(ROOT / "modules", DATA_DIR / "module_state.json")
+        self.modules = ModuleManager(RESOURCE_DIR / "modules", DATA_DIR / "module_state.json")
         self.modules.discover()
         self.vars: dict[str, tk.Variable] = {}
         self.active_page = "Dashboard"
