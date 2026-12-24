@@ -235,6 +235,18 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(404, {"error": "Not found"})
 
 
+def start_background_server():
+    """Start the local API inside the desktop app; returns None if no admin password is configured."""
+    if not ADMIN_PASSWORD:
+        return None
+    connect().close()
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    import threading
+    thread = threading.Thread(target=server.serve_forever, name="wealihub-key-api", daemon=True)
+    thread.start()
+    return server
+
+
 def main():
     if not ADMIN_PASSWORD:
         raise SystemExit("Set WEALIHUB_ADMIN_PASSWORD before starting the developer API.")
