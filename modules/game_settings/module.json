@@ -1,0 +1,7 @@
+{
+  "id": "game_settings",
+  "name": "Game Settings",
+  "description": "Локальные параметры профиля игровых систем wealihub.",
+  "category": "System",
+  "version": "1.0"
+}
