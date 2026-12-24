@@ -13,8 +13,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from control_center.paths import data_dir
+from control_center.runtime_registry import RuntimeRegistry, RuntimeRegistryError
 
 DB_PATH = Path(os.environ.get("WEALIHUB_KEY_DB", data_dir() / "keys.sqlite3"))
+RUNTIME_REGISTRY = RuntimeRegistry(data_dir() / "runtimes.sqlite3")
 ADMIN_PASSWORD = os.environ.get("WEALIHUB_ADMIN_PASSWORD", "")
 HOST = os.environ.get("WEALIHUB_API_HOST", "127.0.0.1")
 PORT = int(os.environ.get("WEALIHUB_API_PORT", "8765"))
@@ -224,18 +226,50 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/runtime/verify":
             return self.send_json(200, verify_key(str(data.get("key", ""))))
 
+        if path == "/runtime/heartbeat":
+            try:
+                result = RUNTIME_REGISTRY.heartbeat(
+                    str(data.get("runtime_id", "")),
+                    str(data.get("token", "")),
+                    data.get("sequence"),
+                    data.get("config_version", 0),
+                )
+                return self.send_json(200, result)
+            except RuntimeRegistryError as exc:
+                status = 401 if "authentication" in str(exc).lower() or "disabled" in str(exc).lower() else 400
+                return self.send_json(status, {"error": str(exc)})
+
         if not self.admin_ok():
             return self.send_json(401, {"error": "Authentication required"})
 
         if path == "/admin/keys":
             label = str(data.get("label", "Unlabelled")).strip() or "Unlabelled"
             raw_days = data.get("days")
-            days = None if raw_days in (None, "", 0, "0", "forever") else int(raw_days)
             try:
+                days = None if raw_days in (None, "", 0, "0", "forever") else int(raw_days)
                 raw, metadata = issue_key(label, days)
-            except ValueError as exc:
+            except (ValueError, TypeError) as exc:
                 return self.send_json(400, {"error": str(exc)})
             return self.send_json(201, {"key": raw, "license": metadata})
+
+        if path == "/admin/runtimes":
+            try:
+                runtime_id, token = RUNTIME_REGISTRY.create_runtime(str(data.get("label", "")))
+                return self.send_json(201, {"runtime_id": runtime_id, "token": token})
+            except RuntimeRegistryError as exc:
+                return self.send_json(400, {"error": str(exc)})
+
+        if path.startswith("/admin/runtimes/") and path.endswith("/config"):
+            runtime_id = path.removeprefix("/admin/runtimes/").removesuffix("/config").strip("/")
+            try:
+                result = RUNTIME_REGISTRY.publish_config(runtime_id, data.get("config", {}))
+                return self.send_json(200, result)
+            except RuntimeRegistryError as exc:
+                return self.send_json(400, {"error": str(exc)})
+
+        if path.startswith("/admin/runtimes/") and path.endswith("/disable"):
+            runtime_id = path.removeprefix("/admin/runtimes/").removesuffix("/disable").strip("/")
+            return self.send_json(200, {"disabled": RUNTIME_REGISTRY.disable_runtime(runtime_id)})
 
         if path.startswith("/admin/keys/") and path.endswith("/revoke"):
             key_id = path.removeprefix("/admin/keys/").removesuffix("/revoke").strip("/")
@@ -248,8 +282,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.admin_ok():
             return self.send_json(401, {"error": "Authentication required"})
-        if urlparse(self.path).path == "/admin/keys":
+        path = urlparse(self.path).path
+        if path == "/admin/keys":
             return self.send_json(200, {"keys": list_keys()})
+        if path == "/admin/runtimes":
+            return self.send_json(200, {"runtimes": RUNTIME_REGISTRY.list_runtimes()})
         return self.send_json(404, {"error": "Not found"})
 
 
