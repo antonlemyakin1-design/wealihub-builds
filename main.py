@@ -78,7 +78,7 @@ class WealiHubApp:
         tk.Label(side, text="WORKSPACE", bg=self.PANEL, fg="#667590",
                  font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=20, pady=(0, 8))
         self.nav = {}
-        for page in ("Dashboard", "Farming", "Stands", "Player", "Profiles", "Modules", "Developer", "Settings", "Logs", "About"):
+        for page in ("Dashboard", "Farming", "Stands", "Player", "Assets", "Profiles", "Modules", "Developer", "Settings", "Logs", "About"):
             b = tk.Button(side, text="  " + page, anchor="w", relief="flat", bd=0,
                           padx=16, pady=10, cursor="hand2", bg=self.PANEL, fg=self.MUTED,
                           activebackground=self.PANEL2, activeforeground=self.TEXT,
@@ -133,7 +133,7 @@ class WealiHubApp:
         handler = {
             "Dashboard": self.page_dashboard, "Farming": self.page_farming,
             "Stands": self.page_stands, "Player": self.page_player,
-            "Profiles": self.page_profiles, "Modules": self.page_modules,
+            "Assets": self.page_assets, "Profiles": self.page_profiles, "Modules": self.page_modules,
             "Developer": self.page_developer, "Settings": self.page_settings,
             "Logs": self.page_logs, "About": self.page_about,
         }[page]
@@ -292,6 +292,12 @@ class WealiHubApp:
         p = self.panel(title="Pickup")
         self.check(p, "player", "money_pickup", "Money Pickup")
         self.save_button()
+
+    def page_assets(self):
+        self.heading("Assets", "Каталог ресурсов и метаданных. Подключение индекса ресурсов будет отдельным этапом.")
+        p = self.panel(title="Asset Catalog")
+        tk.Label(p, text="Раздел сохранён в навигации. Поиск и индекс ресурсов пока не подключены.",
+                 bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 9)).pack(anchor="w", padx=16, pady=(0, 14))
 
     def page_profiles(self):
         self.heading("Профили аккаунтов", "Сохраняй конфигурации отдельно и применяй их к нужному аккаунту.")
