@@ -1,0 +1,7 @@
+{
+  "id": "asset_catalog",
+  "name": "Asset Catalog",
+  "description": "Каталог и поиск локальных ресурсов",
+  "category": "Data",
+  "version": "1.0"
+}
