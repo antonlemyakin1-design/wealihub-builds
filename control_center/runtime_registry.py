@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -98,7 +99,7 @@ class RuntimeRegistry:
         if self.online_after < 1 or self.stale_after <= self.online_after:
             raise ValueError("Invalid runtime heartbeat thresholds.")
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        with self._session() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS runtime_nodes (
                     runtime_id TEXT PRIMARY KEY,
@@ -124,6 +125,18 @@ class RuntimeRegistry:
         db.execute("PRAGMA foreign_keys=ON")
         return db
 
+    @contextmanager
+    def _session(self):
+        db = self._connect()
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
     def create_runtime(self, label: str) -> tuple[str, str]:
         clean_label = str(label).strip()[:80]
         if not clean_label:
@@ -131,7 +144,7 @@ class RuntimeRegistry:
         runtime_id = uuid.uuid4().hex
         token = "WHR-" + secrets.token_urlsafe(36)
         now = int(time.time())
-        with self._connect() as db:
+        with self._session() as db:
             db.execute(
                 "INSERT INTO runtime_nodes(runtime_id,label,token_hash,created_at) VALUES(?,?,?,?)",
                 (runtime_id, clean_label, _digest(token), now),
@@ -166,7 +179,7 @@ class RuntimeRegistry:
         if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence < 1:
             raise RuntimeRegistryError("Heartbeat sequence must be a positive integer.")
         current_time = int(time.time()) if now is None else int(now)
-        with self._connect() as db:
+        with self._session() as db:
             row = self._authenticate(db, runtime_id, token)
             if sequence <= row["last_sequence"]:
                 if sequence == row["last_sequence"]:
@@ -195,7 +208,7 @@ class RuntimeRegistry:
     def publish_config(self, runtime_id: str, config: dict[str, Any]) -> dict[str, Any]:
         validated = validate_runtime_config(config)
         now = int(time.time())
-        with self._connect() as db:
+        with self._session() as db:
             row = db.execute(
                 "SELECT runtime_id FROM runtime_nodes WHERE runtime_id=? AND disabled_at IS NULL",
                 (runtime_id,),
@@ -217,7 +230,7 @@ class RuntimeRegistry:
             return {"runtime_id": runtime_id, "version": version, "updated_at": now}
 
     def disable_runtime(self, runtime_id: str) -> bool:
-        with self._connect() as db:
+        with self._session() as db:
             cur = db.execute(
                 "UPDATE runtime_nodes SET disabled_at=? WHERE runtime_id=? AND disabled_at IS NULL",
                 (int(time.time()), runtime_id),
@@ -226,7 +239,7 @@ class RuntimeRegistry:
 
     def list_runtimes(self, *, now: int | None = None) -> list[dict[str, Any]]:
         current_time = int(time.time()) if now is None else int(now)
-        with self._connect() as db:
+        with self._session() as db:
             rows = db.execute(
                 """SELECT n.runtime_id,n.label,n.created_at,n.last_seen_at,n.last_sequence,
                           n.last_config_version,n.disabled_at,c.version AS config_version
