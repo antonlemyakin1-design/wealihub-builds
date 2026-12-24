@@ -7,7 +7,7 @@ import urllib.request
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
 from control_center.paths import data_dir, resource_dir
 
@@ -467,7 +467,7 @@ class WealiHubApp:
                 self.runtime_tree.delete(item)
             for runtime in result.get("runtimes", []):
                 last_seen = runtime.get("last_seen_at")
-                stamp = datetime.fromtimestamp(last_seen).strftime("%Y-%m-%d %H:%M:%S") if last_seen else "—"
+                stamp = datetime.fromtimestamp(last_seen, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC") if last_seen else "—"
                 self.runtime_tree.insert(
                     "", "end", iid=runtime["runtime_id"],
                     values=(runtime["label"], runtime["status"], stamp, runtime["config_version"])
