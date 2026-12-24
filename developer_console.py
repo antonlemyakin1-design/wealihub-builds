@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 import tkinter as tk
 from tkinter import ttk, messagebox
 from urllib.error import HTTPError, URLError
@@ -95,11 +96,12 @@ class DeveloperConsole:
 
         body = tk.Frame(self.root, bg=self.PANEL)
         body.pack(fill="both", expand=True, padx=24, pady=(0, 20))
-        columns = ("label", "id", "status", "expires")
+        columns = ("label", "id", "duration", "status", "expires")
         self.table = ttk.Treeview(body, columns=columns, show="headings", height=13)
         for col, title, width in (
-            ("label", "Метка", 220), ("id", "ID", 150),
-            ("status", "Статус", 120), ("expires", "Истекает (Unix)", 180)
+            ("label", "Метка", 190), ("id", "ID", 130),
+            ("duration", "Срок", 100), ("status", "Статус", 120),
+            ("expires", "Истекает", 190)
         ):
             self.table.heading(col, text=title)
             self.table.column(col, width=width, anchor="w")
@@ -131,9 +133,22 @@ class DeveloperConsole:
             for item in self.table.get_children():
                 self.table.delete(item)
             for key in result["keys"]:
-                expires = str(key["expires_at"]) if key["expires_at"] else "Бессрочно"
-                self.table.insert("", "end", iid=key["id"],
-                                  values=(key["label"], key["id"], key["status"], expires))
+                days = key.get("duration_days")
+                duration = "Бессрочно" if key.get("perpetual") else f"{days} дн."
+                if key["status"] == "not_activated":
+                    expires = "После активации"
+                elif key.get("perpetual"):
+                    expires = "Нет срока"
+                elif key.get("expires_at"):
+                    expires = datetime.fromtimestamp(
+                        key["expires_at"], tz=timezone.utc
+                    ).strftime("%Y-%m-%d %H:%M UTC")
+                else:
+                    expires = "—"
+                self.table.insert(
+                    "", "end", iid=key["id"],
+                    values=(key["label"], key["id"], duration, key["status"], expires)
+                )
         except Exception as exc:
             messagebox.showerror("Ошибка API", str(exc))
 
