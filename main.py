@@ -119,7 +119,7 @@ class WealiHubApp:
         )
         nav_label.pack(anchor="w", padx=20, pady=(0, 9))
 
-        for page in ("Dashboard", "Modules", "Assets", "Profiles", "Developer", "Settings", "Logs", "About"):
+        for page in ("Dashboard", "Modules", "Game Systems", "Assets", "Profiles", "Developer", "Settings", "Logs", "About"):
             btn = tk.Button(
                 sidebar, text=f"  {page}", anchor="w", relief="flat",
                 bd=0, padx=15, pady=11, cursor="hand2",
@@ -212,6 +212,7 @@ class WealiHubApp:
         handler = {
             "Dashboard": self.page_dashboard,
             "Modules": self.page_modules,
+            "Game Systems": self.page_game_systems,
             "Assets": self.page_assets,
             "Profiles": self.page_profiles,
             "Developer": self.page_developer,
