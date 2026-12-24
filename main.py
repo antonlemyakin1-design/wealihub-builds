@@ -7,6 +7,8 @@ from pathlib import Path
 from datetime import datetime
 
 from core.module_manager import ModuleManager
+from developer_console import DeveloperConsole
+from control_center.key_service import start_background_server
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
@@ -117,7 +119,7 @@ class WealiHubApp:
         )
         nav_label.pack(anchor="w", padx=20, pady=(0, 9))
 
-        for page in ("Dashboard", "Modules", "Assets", "Profiles", "Settings", "Logs", "About"):
+        for page in ("Dashboard", "Modules", "Assets", "Profiles", "Developer", "Settings", "Logs", "About"):
             btn = tk.Button(
                 sidebar, text=f"  {page}", anchor="w", relief="flat",
                 bd=0, padx=15, pady=11, cursor="hand2",
@@ -212,6 +214,7 @@ class WealiHubApp:
             "Modules": self.page_modules,
             "Assets": self.page_assets,
             "Profiles": self.page_profiles,
+            "Developer": self.page_developer,
             "Settings": self.page_settings,
             "Logs": self.page_logs,
             "About": self.page_about
@@ -350,6 +353,38 @@ class WealiHubApp:
             text.insert("1.0", "Журнал пока пуст.")
         text.configure(state="disabled")
 
+
+    def page_developer(self):
+        self._heading("Developer Console", "Управление лицензиями и ключами wealihub.")
+        panel = tk.Frame(self.content, bg=self.PANEL, highlightthickness=1,
+                         highlightbackground=self.BORDER)
+        panel.pack(fill="x", pady=6)
+        tk.Label(panel, text="Панель разработчика", bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=18, pady=(16, 5))
+        tk.Label(
+            panel,
+            text="Создавай ключи на 1, 7, 15, 30 дней или бессрочно, проверяй статусы и отзы́вай лицензии.",
+            bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 9), wraplength=700, justify="left"
+        ).pack(anchor="w", padx=18, pady=(0, 14))
+        tk.Button(
+            panel, text="Открыть управление ключами", command=self.open_developer_console,
+            bg=self.ACCENT, fg="white", relief="flat", padx=16, pady=10,
+            activebackground="#7650d8", cursor="hand2"
+        ).pack(anchor="w", padx=18, pady=(0, 16))
+        tk.Label(
+            self.content,
+            text="Для автоматического запуска локального API задай WEALIHUB_ADMIN_PASSWORD перед запуском приложения.",
+            bg=self.BG, fg=self.MUTED, font=("Segoe UI", 8), wraplength=760, justify="left"
+        ).pack(anchor="w", pady=10)
+
+    def open_developer_console(self):
+        window = tk.Toplevel(self.root)
+        try:
+            DeveloperConsole(window)
+        except Exception as exc:
+            window.destroy()
+            messagebox.showerror("Developer Console", str(exc))
+
     def page_about(self):
         self._heading("О приложении", "wealihub — самостоятельный локальный Desktop Manager.")
         panel = tk.Frame(self.content, bg=self.PANEL, highlightthickness=1, highlightbackground=self.BORDER)
@@ -377,6 +412,10 @@ class WealiHubApp:
 
 
 def main():
+    try:
+        start_background_server()
+    except OSError as exc:
+        print(f"wealihub key API could not start: {exc}")
     root = tk.Tk()
     WealiHubApp(root)
     root.mainloop()
