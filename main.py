@@ -111,7 +111,19 @@ class WealiHubApp:
             child.destroy()
         self.vars = {}
 
+    def _collect_vars(self):
+        for path, variable in self.vars.items():
+            section, key = path.split(".", 1)
+            value = variable.get()
+            if isinstance(variable, tk.DoubleVar):
+                value = int(value) if float(value).is_integer() else float(value)
+            self.config.setdefault(section, {})[key] = value
+
     def show_page(self, page: str):
+        if self.vars:
+            self._collect_vars()
+            self.store.save(self.config)
+            self.store.save_session(self.config)
         self.active_page = page
         self.title.config(text=page)
         for name, button in self.nav.items():
@@ -187,12 +199,7 @@ class WealiHubApp:
         return var
 
     def save_config(self, quiet=False):
-        for path, variable in self.vars.items():
-            section, key = path.split(".", 1)
-            value = variable.get()
-            if isinstance(variable, tk.DoubleVar):
-                value = int(value) if float(value).is_integer() else float(value)
-            self.config.setdefault(section, {})[key] = value
+        self._collect_vars()
         self.store.save(self.config)
         self.store.save_session(self.config)
         self.status.set("Настройки сохранены")
