@@ -6,7 +6,7 @@ This API is the first backend layer for the separate Runtime component. It manag
 
 - Local desktop API: `http://127.0.0.1:8765`.
 - A remote Roblox Studio server cannot access the desktop computer's localhost. Deploy the API behind HTTPS before connecting a remote experience.
-- Runtime tokens are generated once and only their SHA-256 hashes are stored.
+- Runtime tokens are generated once and only their SHA-256 hashes are stored. Keep each token in server-side secret storage; never place it in a Roblox LocalScript or expose it to clients.
 - Runtime configuration is validated against `DEFAULT_CONFIG`; unknown fields and invalid primitive types/ranges are rejected.
 - SQLite data is stored in the user's wealihub data directory.
 
