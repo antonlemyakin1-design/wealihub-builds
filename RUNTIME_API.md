@@ -90,6 +90,6 @@ When the reported config version is behind, the response includes the latest val
 
 ## Current implementation boundary
 
-Implemented: SQLite registry, one-time Runtime tokens, token hash verification, monotonic heartbeat sequence, online/stale/offline status calculation, config versioning, schema validation, admin and Runtime HTTP endpoints, and unit/integration tests.
+Implemented: SQLite registry, one-time Runtime tokens, token hash verification, monotonic heartbeat sequence, online/stale/offline status calculation, config versioning, schema validation, admin and Runtime HTTP endpoints, Desktop Control Center management page, and unit/integration tests.
 
-Not yet implemented: HTTPS production hosting, UI for Runtime management, token rotation, audit log, automatic config push (Runtime polls through heartbeat), Lua Runtime client for Roblox Studio, and remote deployment. The API is local-only until a trusted HTTPS deployment is configured.
+Not yet implemented: HTTPS production hosting, token rotation, audit log, automatic push (Runtime polls through heartbeat), Lua Runtime client for Roblox Studio, and remote deployment. The API is local-only until a trusted HTTPS deployment is configured.
