@@ -296,6 +296,63 @@ class WealiHubApp:
         self.log(f"Модуль {module_id}: {'включён' if variable.get() else 'выключен'}")
         self.status_var.set(f"Изменено состояние: {module_id}")
 
+
+    def page_game_systems(self):
+        self._heading("Игровые системы", "Профиль для собственной Roblox Studio-игры. Это локальная конфигурация, не управление сторонней игрой.")
+        config = self.settings.setdefault("game_systems", {})
+        panel = tk.Frame(self.content, bg=self.PANEL, highlightthickness=1,
+                         highlightbackground=self.BORDER)
+        panel.pack(fill="x", pady=5)
+        tk.Label(panel, text="Модули игрового профиля", bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=16, pady=(14, 4))
+        tk.Label(panel, text="Переключатели сохраняют параметры. Реальная логика должна работать на сервере вашей собственной игры Roblox Studio.",
+                 bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 8),
+                 wraplength=760, justify="left").pack(anchor="w", padx=16, pady=(0, 10))
+        options = [
+            ("auto_farm", "Auto Farm", "Сбор ресурсов и наград в собственной игре"),
+            ("pvp_training", "PvP Training", "Тренировочная арена и тестовые NPC"),
+            ("sbr_mode", "SBR Mode", "Очередь и запуск режима Steel Ball Run"),
+            ("auto_sell", "Auto Sell", "Правила сортировки и продажи предметов"),
+        ]
+        variables = {}
+        for key, title, description in options:
+            row = tk.Frame(panel, bg=self.PANEL_2)
+            row.pack(fill="x", padx=14, pady=4)
+            var = tk.BooleanVar(value=bool(config.get(key, False)))
+            variables[key] = var
+            tk.Checkbutton(row, text=title, variable=var, bg=self.PANEL_2, fg=self.TEXT,
+                           selectcolor=self.PANEL, activebackground=self.PANEL_2,
+                           activeforeground=self.TEXT, font=("Segoe UI", 9, "bold"),
+                           padx=10, pady=7).pack(anchor="w")
+            tk.Label(row, text=description, bg=self.PANEL_2, fg=self.MUTED,
+                     font=("Segoe UI", 8)).pack(anchor="w", padx=34, pady=(0, 7))
+        controls = tk.Frame(panel, bg=self.PANEL)
+        controls.pack(fill="x", padx=16, pady=12)
+        tk.Label(controls, text="Цель Auto Farm:", bg=self.PANEL, fg=self.MUTED).pack(side="left")
+        farm_target = tk.StringVar(value=str(config.get("farm_target", "Resources")))
+        ttk.Combobox(controls, textvariable=farm_target,
+                     values=["Resources", "Quest Rewards", "Training NPCs"],
+                     state="readonly", width=20).pack(side="left", padx=8)
+        tk.Label(controls, text="Лимит Auto Sell:", bg=self.PANEL, fg=self.MUTED).pack(side="left", padx=(18, 0))
+        sell_limit = tk.StringVar(value=str(config.get("sell_limit", "Common")))
+        ttk.Combobox(controls, textvariable=sell_limit,
+                     values=["Common", "Uncommon", "Rare", "Epic"],
+                     state="readonly", width=12).pack(side="left", padx=8)
+        def save_game_systems():
+            for key, var in variables.items():
+                config[key] = bool(var.get())
+            config["farm_target"] = farm_target.get()
+            config["sell_limit"] = sell_limit.get()
+            self.settings["game_systems"] = config
+            write_json(self.settings_path, self.settings)
+            self.log("Сохранена конфигурация игровых систем")
+            self.status_var.set("Конфигурация игровых систем сохранена")
+            messagebox.showinfo("wealihub", "Настройки игровых систем сохранены.")
+        tk.Button(panel, text="Сохранить конфигурацию", command=save_game_systems,
+                  bg=self.ACCENT, fg="white", activebackground="#7650d8",
+                  relief="flat", padx=14, pady=8, cursor="hand2").pack(
+                      anchor="w", padx=16, pady=(0, 16))
+
     def page_assets(self):
         self._heading("Каталог ресурсов", "Раздел подготовлен для подключения локального индекса ресурсов.")
         panel = tk.Frame(self.content, bg=self.PANEL, highlightthickness=1, highlightbackground=self.BORDER)
