@@ -431,6 +431,11 @@ class WealiHubApp:
             self._collect_vars()
             self.store.save(self.config)
             self.store.save_session(self.config)
+            try:
+                from control_center.key_service import stop_background_server
+                stop_background_server()
+            except Exception as exc:
+                self.log(f"Не удалось корректно остановить локальный API: {exc}")
         finally:
             self.root.destroy()
 
