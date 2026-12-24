@@ -11,8 +11,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-ROOT = Path(__file__).resolve().parents[1]
-DB_PATH = Path(os.environ.get("WEALIHUB_KEY_DB", ROOT / "data" / "keys.sqlite3"))
+from control_center.paths import data_dir
+
+DB_PATH = Path(os.environ.get("WEALIHUB_KEY_DB", data_dir() / "keys.sqlite3"))
 ADMIN_PASSWORD = os.environ.get("WEALIHUB_ADMIN_PASSWORD", "")
 HOST = os.environ.get("WEALIHUB_API_HOST", "127.0.0.1")
 PORT = int(os.environ.get("WEALIHUB_API_PORT", "8765"))
