@@ -1,0 +1,8 @@
+{
+  "id": "auto_sell",
+  "name": "Auto Sell",
+  "description": "Правила сортировки и продажи предметов в собственной Roblox Studio-игре.",
+  "category": "Gameplay",
+  "version": "1.0",
+  "integration": "roblox_studio_only"
+}
