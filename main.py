@@ -2,440 +2,381 @@ from __future__ import annotations
 
 import json
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
 from pathlib import Path
 from datetime import datetime
 
 from core.module_manager import ModuleManager
 from developer_console import DeveloperConsole
 from control_center.key_service import start_background_server
+from control_center.config_store import ConfigStore, DEFAULT_CONFIG
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
-DATA_DIR.mkdir(exist_ok=True)
-
-DEFAULT_SETTINGS = {
-    "theme": "dark",
-    "accent": "#8b5cf6",
-    "window_width": 1180,
-    "window_height": 760
-}
-
-
-def read_json(path: Path, default):
-    try:
-        if path.exists():
-            return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        pass
-    return default
-
-
-def write_json(path: Path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-
 
 class WealiHubApp:
     BG = "#0b1020"
     PANEL = "#121a2b"
-    PANEL_2 = "#182338"
+    PANEL2 = "#182338"
     TEXT = "#edf2ff"
     MUTED = "#91a0ba"
     ACCENT = "#8b5cf6"
     GREEN = "#35c98a"
-    RED = "#ef6474"
     BORDER = "#26344d"
 
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("wealihub")
-        self.root.geometry("1180x760")
-        self.root.minsize(980, 640)
+        self.root.title("wealihub 2.0.0")
+        self.root.geometry("1240x820")
+        self.root.minsize(1000, 680)
         self.root.configure(bg=self.BG)
-
-        self.settings_path = DATA_DIR / "settings.json"
-        self.log_path = DATA_DIR / "activity.log"
-        self.settings = read_json(self.settings_path, DEFAULT_SETTINGS.copy())
-
-        self.module_manager = ModuleManager(ROOT / "modules", DATA_DIR / "module_state.json")
-        self.module_manager.discover()
-
+        self.store = ConfigStore(DATA_DIR)
+        self.config = self.store.load()
+        self.modules = ModuleManager(ROOT / "modules", DATA_DIR / "module_state.json")
+        self.modules.discover()
+        self.vars: dict[str, tk.Variable] = {}
         self.active_page = "Dashboard"
-        self.sidebar_buttons = {}
-        self.content = None
-        self.status_var = tk.StringVar(value="Ready")
-
-        self._setup_style()
-        self._build_shell()
+        self.log_path = DATA_DIR / "activity.log"
+        self.status = tk.StringVar(value="Локальная конфигурация готова")
+        self._style()
+        self._shell()
+        snapshot = self.store.restore_session()
+        if snapshot:
+            if messagebox.askyesno("Восстановление", "Найден временный снимок настроек. Восстановить состояние до предыдущего закрытия?"):
+                self.config = snapshot
+                self.store.save(self.config)
+                self.log("Восстановлен временный снимок конфигурации")
+            self.store.clear_session()
         self.show_page("Dashboard")
-        self.log("wealihub запущен")
+        self.log("wealihub 2.0.0 запущен")
 
-    def _setup_style(self):
+    def _style(self):
         style = ttk.Style()
         try:
             style.theme_use("clam")
         except tk.TclError:
             pass
-        style.configure(
-            "Treeview",
-            background=self.PANEL_2,
-            foreground=self.TEXT,
-            fieldbackground=self.PANEL_2,
-            rowheight=30,
-            borderwidth=0
-        )
-        style.configure(
-            "Treeview.Heading",
-            background=self.PANEL,
-            foreground=self.MUTED,
-            relief="flat",
-            font=("Segoe UI", 9, "bold")
-        )
+        style.configure("Treeview", background=self.PANEL2, foreground=self.TEXT,
+                        fieldbackground=self.PANEL2, rowheight=29, borderwidth=0)
+        style.configure("Treeview.Heading", background=self.PANEL, foreground=self.MUTED,
+                        relief="flat", font=("Segoe UI", 9, "bold"))
         style.map("Treeview", background=[("selected", "#33436a")])
+        style.configure("TCombobox", fieldbackground=self.PANEL2, background=self.PANEL2,
+                        foreground=self.TEXT, arrowcolor=self.TEXT)
+        style.configure("TScale", background=self.PANEL)
 
-    def _build_shell(self):
-        shell = tk.Frame(self.root, bg=self.BG)
-        shell.pack(fill="both", expand=True)
+    def _shell(self):
+        outer = tk.Frame(self.root, bg=self.BG)
+        outer.pack(fill="both", expand=True)
+        side = tk.Frame(outer, bg=self.PANEL, width=225)
+        side.pack(side="left", fill="y")
+        side.pack_propagate(False)
+        tk.Label(side, text="wealihub", bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 23, "bold")).pack(anchor="w", padx=22, pady=(24, 0))
+        tk.Label(side, text="CONTROL CENTER  •  2.0.0", bg=self.PANEL, fg=self.MUTED,
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=23, pady=(2, 24))
+        tk.Label(side, text="WORKSPACE", bg=self.PANEL, fg="#667590",
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=20, pady=(0, 8))
+        self.nav = {}
+        for page in ("Dashboard", "Farming", "Stands", "Player", "Profiles", "Modules", "Developer", "Settings", "Logs", "About"):
+            b = tk.Button(side, text="  " + page, anchor="w", relief="flat", bd=0,
+                          padx=16, pady=10, cursor="hand2", bg=self.PANEL, fg=self.MUTED,
+                          activebackground=self.PANEL2, activeforeground=self.TEXT,
+                          font=("Segoe UI", 10), command=lambda p=page: self.show_page(p))
+            b.pack(fill="x", padx=9, pady=2)
+            self.nav[page] = b
+        tk.Label(side, text="LOCAL DESKTOP BUILD", bg=self.PANEL, fg="#667590",
+                 font=("Segoe UI", 8)).pack(side="bottom", anchor="w", padx=20, pady=18)
 
-        sidebar = tk.Frame(shell, bg=self.PANEL, width=220)
-        sidebar.pack(side="left", fill="y")
-        sidebar.pack_propagate(False)
-
-        brand = tk.Frame(sidebar, bg=self.PANEL)
-        brand.pack(fill="x", padx=20, pady=(24, 28))
-        tk.Label(
-            brand, text="wealihub", bg=self.PANEL, fg=self.TEXT,
-            font=("Segoe UI", 21, "bold")
-        ).pack(anchor="w")
-        tk.Label(
-            brand, text="DESKTOP MANAGER", bg=self.PANEL, fg=self.MUTED,
-            font=("Segoe UI", 8, "bold")
-        ).pack(anchor="w", pady=(3, 0))
-
-        nav_label = tk.Label(
-            sidebar, text="WORKSPACE", bg=self.PANEL, fg="#667590",
-            font=("Segoe UI", 8, "bold")
-        )
-        nav_label.pack(anchor="w", padx=20, pady=(0, 9))
-
-        for page in ("Dashboard", "Modules", "Game Systems", "Assets", "Profiles", "Developer", "Settings", "Logs", "About"):
-            btn = tk.Button(
-                sidebar, text=f"  {page}", anchor="w", relief="flat",
-                bd=0, padx=15, pady=11, cursor="hand2",
-                bg=self.PANEL, fg=self.MUTED,
-                activebackground=self.PANEL_2, activeforeground=self.TEXT,
-                font=("Segoe UI", 10),
-                command=lambda p=page: self.show_page(p)
-            )
-            btn.pack(fill="x", padx=10, pady=2)
-            self.sidebar_buttons[page] = btn
-
-        bottom = tk.Frame(sidebar, bg=self.PANEL)
-        bottom.pack(side="bottom", fill="x", padx=18, pady=18)
-        tk.Label(
-            bottom, text="LOCAL BUILD  •  v1.1.0", bg=self.PANEL,
-            fg="#667590", font=("Segoe UI", 8)
-        ).pack(anchor="w")
-
-        main = tk.Frame(shell, bg=self.BG)
+        main = tk.Frame(outer, bg=self.BG)
         main.pack(side="left", fill="both", expand=True)
+        top = tk.Frame(main, bg=self.BG, height=72)
+        top.pack(fill="x", padx=28, pady=(14, 4))
+        top.pack_propagate(False)
+        self.title = tk.Label(top, text="Dashboard", bg=self.BG, fg=self.TEXT,
+                              font=("Segoe UI", 20, "bold"))
+        self.title.pack(side="left", anchor="center")
+        tk.Label(top, text="●  CONFIGURATION MODE", bg=self.BG, fg=self.GREEN,
+                 font=("Segoe UI", 9, "bold")).pack(side="right", anchor="center")
+        self.body = tk.Frame(main, bg=self.BG)
+        self.body.pack(fill="both", expand=True, padx=28, pady=8)
+        footer = tk.Frame(main, bg=self.PANEL, height=30)
+        footer.pack(fill="x", side="bottom")
+        footer.pack_propagate(False)
+        tk.Label(footer, textvariable=self.status, bg=self.PANEL, fg=self.MUTED,
+                 font=("Segoe UI", 8)).pack(side="left", padx=14)
 
-        topbar = tk.Frame(main, bg=self.BG, height=66)
-        topbar.pack(fill="x", padx=28, pady=(18, 8))
-        topbar.pack_propagate(False)
-
-        self.page_title = tk.Label(
-            topbar, text="Dashboard", bg=self.BG, fg=self.TEXT,
-            font=("Segoe UI", 19, "bold")
-        )
-        self.page_title.pack(side="left", anchor="center")
-
-        tk.Label(
-            topbar, text="●  LOCAL MODE", bg=self.BG, fg=self.GREEN,
-            font=("Segoe UI", 9, "bold")
-        ).pack(side="right", anchor="center")
-
-        self.content = tk.Frame(main, bg=self.BG)
-        self.content.pack(fill="both", expand=True, padx=28, pady=(4, 12))
-
-        status = tk.Frame(main, bg=self.PANEL, height=30)
-        status.pack(fill="x", side="bottom")
-        status.pack_propagate(False)
-        tk.Label(
-            status, textvariable=self.status_var, bg=self.PANEL,
-            fg=self.MUTED, font=("Segoe UI", 8)
-        ).pack(side="left", padx=14)
-
-    def _clear_content(self):
-        for child in self.content.winfo_children():
+    def _clear(self):
+        for child in self.body.winfo_children():
             child.destroy()
+        self.vars = {}
 
-    def _heading(self, title, subtitle=None):
-        tk.Label(
-            self.content, text=title, bg=self.BG, fg=self.TEXT,
-            font=("Segoe UI", 15, "bold")
-        ).pack(anchor="w", pady=(4, 2))
-        if subtitle:
-            tk.Label(
-                self.content, text=subtitle, bg=self.BG, fg=self.MUTED,
-                font=("Segoe UI", 9)
-            ).pack(anchor="w", pady=(0, 16))
-
-    def _card(self, parent, title, value, note, accent=None):
-        card = tk.Frame(parent, bg=self.PANEL, highlightthickness=1,
-                        highlightbackground=self.BORDER)
-        tk.Label(
-            card, text=title.upper(), bg=self.PANEL, fg=self.MUTED,
-            font=("Segoe UI", 8, "bold")
-        ).pack(anchor="w", padx=16, pady=(14, 7))
-        tk.Label(
-            card, text=value, bg=self.PANEL, fg=accent or self.TEXT,
-            font=("Segoe UI", 23, "bold")
-        ).pack(anchor="w", padx=16)
-        tk.Label(
-            card, text=note, bg=self.PANEL, fg=self.MUTED,
-            font=("Segoe UI", 8)
-        ).pack(anchor="w", padx=16, pady=(4, 14))
-        return card
-
-    def show_page(self, page):
+    def show_page(self, page: str):
         self.active_page = page
-        self.page_title.config(text=page)
-        for name, button in self.sidebar_buttons.items():
-            selected = name == page
-            button.config(
-                bg=self.PANEL_2 if selected else self.PANEL,
-                fg=self.TEXT if selected else self.MUTED
-            )
-        self._clear_content()
+        self.title.config(text=page)
+        for name, button in self.nav.items():
+            button.config(bg=self.PANEL2 if name == page else self.PANEL,
+                          fg=self.TEXT if name == page else self.MUTED)
+        self._clear()
         handler = {
-            "Dashboard": self.page_dashboard,
-            "Modules": self.page_modules,
-            "Game Systems": self.page_game_systems,
-            "Assets": self.page_assets,
-            "Profiles": self.page_profiles,
-            "Developer": self.page_developer,
-            "Settings": self.page_settings,
-            "Logs": self.page_logs,
-            "About": self.page_about
-        }.get(page, self.page_dashboard)
+            "Dashboard": self.page_dashboard, "Farming": self.page_farming,
+            "Stands": self.page_stands, "Player": self.page_player,
+            "Profiles": self.page_profiles, "Modules": self.page_modules,
+            "Developer": self.page_developer, "Settings": self.page_settings,
+            "Logs": self.page_logs, "About": self.page_about,
+        }[page]
         handler()
 
-    def page_dashboard(self):
-        self._heading("Обзор системы", "Состояние локальной установки wealihub.")
-        modules = self.module_manager.get_modules()
-        enabled = sum(1 for m in modules if self.module_manager.is_enabled(m["id"]))
+    def heading(self, title: str, subtitle: str):
+        tk.Label(self.body, text=title, bg=self.BG, fg=self.TEXT,
+                 font=("Segoe UI", 15, "bold")).pack(anchor="w", pady=(2, 3))
+        tk.Label(self.body, text=subtitle, bg=self.BG, fg=self.MUTED,
+                 font=("Segoe UI", 9), wraplength=900, justify="left").pack(anchor="w", pady=(0, 14))
 
-        stats = tk.Frame(self.content, bg=self.BG)
-        stats.pack(fill="x", pady=(0, 18))
-        cards = [
-            ("Всего модулей", str(len(modules)), "Найдено в папке modules"),
-            ("Активно", str(enabled), "Включено в настройках"),
-            ("Состояние", "OK", "Локальное приложение"),
-        ]
-        for title, value, note in cards:
-            card = self._card(stats, title, value, note, self.GREEN if title == "Состояние" else None)
-            card.pack(side="left", fill="both", expand=True, padx=(0, 12))
+    def panel(self, parent=None, title=None):
+        host = parent or self.body
+        frame = tk.Frame(host, bg=self.PANEL, highlightthickness=1, highlightbackground=self.BORDER)
+        frame.pack(fill="x", pady=6)
+        if title:
+            tk.Label(frame, text=title.upper(), bg=self.PANEL, fg=self.MUTED,
+                     font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(13, 7))
+        return frame
 
-        lower = tk.Frame(self.content, bg=self.BG)
-        lower.pack(fill="both", expand=True)
+    def check(self, parent, section, key, label):
+        var = tk.BooleanVar(value=bool(self.config[section].get(key, False)))
+        self.vars[f"{section}.{key}"] = var
+        tk.Checkbutton(parent, text=label, variable=var, bg=self.PANEL2, fg=self.TEXT,
+                       selectcolor=self.PANEL, activebackground=self.PANEL2,
+                       activeforeground=self.TEXT, font=("Segoe UI", 9),
+                       padx=10, pady=7).pack(fill="x", padx=14, pady=3)
+        return var
 
-        left = tk.Frame(lower, bg=self.PANEL, highlightthickness=1, highlightbackground=self.BORDER)
-        left.pack(side="left", fill="both", expand=True, padx=(0, 12))
-        tk.Label(left, text="БЫСТРЫЙ ДОСТУП", bg=self.PANEL, fg=self.MUTED,
-                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(15, 10))
-        for label, target in (("Управление модулями", "Modules"), ("Каталог ресурсов", "Assets"),
-                              ("Профили", "Profiles"), ("Журнал событий", "Logs")):
-            tk.Button(
-                left, text=f"  {label}  →", anchor="w", relief="flat", bd=0,
-                bg=self.PANEL_2, fg=self.TEXT, activebackground="#263653",
-                cursor="hand2", padx=12, pady=10,
-                command=lambda p=target: self.show_page(p)
-            ).pack(fill="x", padx=14, pady=4)
+    def choice(self, parent, section, key, label, values, width=22):
+        row = tk.Frame(parent, bg=self.PANEL)
+        row.pack(fill="x", padx=16, pady=6)
+        tk.Label(row, text=label, bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 9)).pack(side="left")
+        var = tk.StringVar(value=str(self.config[section].get(key, values[0])))
+        self.vars[f"{section}.{key}"] = var
+        ttk.Combobox(row, textvariable=var, values=values, state="readonly",
+                     width=width).pack(side="right")
+        return var
 
-        right = tk.Frame(lower, bg=self.PANEL, highlightthickness=1, highlightbackground=self.BORDER)
-        right.pack(side="left", fill="both", expand=True)
-        tk.Label(right, text="ПОСЛЕДНИЕ СОБЫТИЯ", bg=self.PANEL, fg=self.MUTED,
-                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(15, 10))
-        recent = self._read_recent_logs(6)
-        for line in recent or ["Пока нет событий."]:
-            tk.Label(right, text=line[-100:], bg=self.PANEL, fg=self.TEXT,
-                     font=("Consolas", 8), anchor="w").pack(fill="x", padx=16, pady=5)
+    def slider(self, parent, section, key, label, low, high, resolution=1):
+        row = tk.Frame(parent, bg=self.PANEL)
+        row.pack(fill="x", padx=16, pady=7)
+        current = self.config[section].get(key, low)
+        var = tk.DoubleVar(value=float(current))
+        self.vars[f"{section}.{key}"] = var
+        top = tk.Frame(row, bg=self.PANEL)
+        top.pack(fill="x")
+        tk.Label(top, text=label, bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 9)).pack(side="left")
+        value_label = tk.Label(top, text=str(current), bg=self.PANEL, fg=self.ACCENT,
+                               font=("Segoe UI", 9, "bold"))
+        value_label.pack(side="right")
+        def changed(value):
+            number = float(value)
+            shown = int(number) if resolution >= 1 else round(number, 1)
+            value_label.config(text=str(shown))
+        scale = tk.Scale(row, from_=low, to=high, orient="horizontal", resolution=resolution,
+                         variable=var, showvalue=False, bg=self.PANEL, fg=self.TEXT,
+                         troughcolor=self.PANEL2, highlightthickness=0, activebackground=self.ACCENT,
+                         command=changed)
+        scale.pack(fill="x")
+        return var
 
-    def page_modules(self):
-        self._heading("Модули", "Манифесты обнаруживаются автоматически из папки modules/.")
-        modules = self.module_manager.get_modules()
-        if not modules:
-            tk.Label(self.content, text="Модули не найдены. Добавьте папку с module.json.",
-                     bg=self.BG, fg=self.MUTED).pack(anchor="w", pady=12)
-            return
-        for module in modules:
-            row = tk.Frame(self.content, bg=self.PANEL, highlightthickness=1,
-                           highlightbackground=self.BORDER)
-            row.pack(fill="x", pady=5)
-            info = tk.Frame(row, bg=self.PANEL)
-            info.pack(side="left", fill="both", expand=True, padx=16, pady=12)
-            tk.Label(info, text=module["name"], bg=self.PANEL, fg=self.TEXT,
-                     font=("Segoe UI", 11, "bold")).pack(anchor="w")
-            tk.Label(
-                info,
-                text=f'{module.get("description", "Без описания")}  •  {module.get("category", "General")}  •  v{module.get("version", "1.0")}',
-                bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 8)
-            ).pack(anchor="w", pady=(4, 0))
-            var = tk.BooleanVar(value=self.module_manager.is_enabled(module["id"]))
-            switch = tk.Checkbutton(
-                row, text="Включен", variable=var, command=lambda mid=module["id"], v=var: self.toggle_module(mid, v),
-                bg=self.PANEL, fg=self.GREEN, selectcolor=self.PANEL_2,
-                activebackground=self.PANEL, activeforeground=self.TEXT,
-                font=("Segoe UI", 9), padx=16
-            )
-            switch.pack(side="right")
-
-    def toggle_module(self, module_id, variable):
-        self.module_manager.toggle(module_id, variable.get())
-        self.log(f"Модуль {module_id}: {'включён' if variable.get() else 'выключен'}")
-        self.status_var.set(f"Изменено состояние: {module_id}")
-
-
-    def page_game_systems(self):
-        self._heading("Игровые системы", "Профиль для собственной Roblox Studio-игры. Это локальная конфигурация, не управление сторонней игрой.")
-        config = self.settings.setdefault("game_systems", {})
-        panel = tk.Frame(self.content, bg=self.PANEL, highlightthickness=1,
-                         highlightbackground=self.BORDER)
-        panel.pack(fill="x", pady=5)
-        tk.Label(panel, text="Модули игрового профиля", bg=self.PANEL, fg=self.TEXT,
-                 font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=16, pady=(14, 4))
-        tk.Label(panel, text="Переключатели сохраняют параметры. Реальная логика должна работать на сервере вашей собственной игры Roblox Studio.",
-                 bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 8),
-                 wraplength=760, justify="left").pack(anchor="w", padx=16, pady=(0, 10))
-        options = [
-            ("auto_farm", "Auto Farm", "Сбор ресурсов и наград в собственной игре"),
-            ("pvp_training", "PvP Training", "Тренировочная арена и тестовые NPC"),
-            ("sbr_mode", "SBR Mode", "Очередь и запуск режима Steel Ball Run"),
-            ("auto_sell", "Auto Sell", "Правила сортировки и продажи предметов"),
-        ]
-        variables = {}
-        for key, title, description in options:
-            row = tk.Frame(panel, bg=self.PANEL_2)
-            row.pack(fill="x", padx=14, pady=4)
-            var = tk.BooleanVar(value=bool(config.get(key, False)))
-            variables[key] = var
-            tk.Checkbutton(row, text=title, variable=var, bg=self.PANEL_2, fg=self.TEXT,
-                           selectcolor=self.PANEL, activebackground=self.PANEL_2,
-                           activeforeground=self.TEXT, font=("Segoe UI", 9, "bold"),
-                           padx=10, pady=7).pack(anchor="w")
-            tk.Label(row, text=description, bg=self.PANEL_2, fg=self.MUTED,
-                     font=("Segoe UI", 8)).pack(anchor="w", padx=34, pady=(0, 7))
-        controls = tk.Frame(panel, bg=self.PANEL)
-        controls.pack(fill="x", padx=16, pady=12)
-        tk.Label(controls, text="Цель Auto Farm:", bg=self.PANEL, fg=self.MUTED).pack(side="left")
-        farm_target = tk.StringVar(value=str(config.get("farm_target", "Resources")))
-        ttk.Combobox(controls, textvariable=farm_target,
-                     values=["Resources", "Quest Rewards", "Training NPCs"],
-                     state="readonly", width=20).pack(side="left", padx=8)
-        tk.Label(controls, text="Лимит Auto Sell:", bg=self.PANEL, fg=self.MUTED).pack(side="left", padx=(18, 0))
-        sell_limit = tk.StringVar(value=str(config.get("sell_limit", "Common")))
-        ttk.Combobox(controls, textvariable=sell_limit,
-                     values=["Common", "Uncommon", "Rare", "Epic"],
-                     state="readonly", width=12).pack(side="left", padx=8)
-        def save_game_systems():
-            for key, var in variables.items():
-                config[key] = bool(var.get())
-            config["farm_target"] = farm_target.get()
-            config["sell_limit"] = sell_limit.get()
-            self.settings["game_systems"] = config
-            write_json(self.settings_path, self.settings)
-            self.log("Сохранена конфигурация игровых систем")
-            self.status_var.set("Конфигурация игровых систем сохранена")
-            messagebox.showinfo("wealihub", "Настройки игровых систем сохранены.")
-        tk.Button(panel, text="Сохранить конфигурацию", command=save_game_systems,
-                  bg=self.ACCENT, fg="white", activebackground="#7650d8",
-                  relief="flat", padx=14, pady=8, cursor="hand2").pack(
-                      anchor="w", padx=16, pady=(0, 16))
-
-    def page_assets(self):
-        self._heading("Каталог ресурсов", "Раздел подготовлен для подключения локального индекса ресурсов.")
-        panel = tk.Frame(self.content, bg=self.PANEL, highlightthickness=1, highlightbackground=self.BORDER)
-        panel.pack(fill="x", pady=6)
-        tk.Label(panel, text="Asset Catalog", bg=self.PANEL, fg=self.TEXT,
-                 font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=16, pady=(16, 5))
-        tk.Label(panel, text="Здесь будет поиск, фильтры, карточки ресурсов и просмотр метаданных.",
-                 bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 9)).pack(anchor="w", padx=16, pady=(0, 16))
-
-    def page_profiles(self):
-        self._heading("Профили", "Настройки приложения, сгруппированные в отдельные профили.")
-        panel = tk.Frame(self.content, bg=self.PANEL, highlightthickness=1, highlightbackground=self.BORDER)
-        panel.pack(fill="x")
-        tk.Label(panel, text="Default profile", bg=self.PANEL, fg=self.TEXT,
-                 font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=16, pady=(14, 4))
-        tk.Label(panel, text="Базовый локальный профиль. Система импорта и переключения будет добавлена следующим этапом.",
-                 bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 9)).pack(anchor="w", padx=16, pady=(0, 14))
-
-    def page_settings(self):
-        self._heading("Настройки", "Изменения сохраняются локально в data/settings.json.")
-        panel = tk.Frame(self.content, bg=self.PANEL, highlightthickness=1, highlightbackground=self.BORDER)
-        panel.pack(fill="x")
-        tk.Label(panel, text="Внешний вид", bg=self.PANEL, fg=self.TEXT,
-                 font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=16, pady=(15, 8))
-        theme_var = tk.StringVar(value=self.settings.get("theme", "dark"))
-        theme_row = tk.Frame(panel, bg=self.PANEL)
-        theme_row.pack(fill="x", padx=16, pady=(0, 12))
-        tk.Label(theme_row, text="Тема:", bg=self.PANEL, fg=self.MUTED).pack(side="left")
-        ttk.Combobox(theme_row, textvariable=theme_var, values=["dark"], state="readonly", width=14).pack(side="left", padx=10)
-
-        def save():
-            self.settings["theme"] = theme_var.get()
-            write_json(self.settings_path, self.settings)
-            self.log("Настройки сохранены")
-            self.status_var.set("Настройки сохранены")
+    def save_config(self, quiet=False):
+        for path, variable in self.vars.items():
+            section, key = path.split(".", 1)
+            value = variable.get()
+            if isinstance(variable, tk.DoubleVar):
+                value = int(value) if float(value).is_integer() else float(value)
+            self.config.setdefault(section, {})[key] = value
+        self.store.save(self.config)
+        self.store.save_session(self.config)
+        self.status.set("Настройки сохранены")
+        self.log(f"Сохранены настройки раздела {self.active_page}")
+        if not quiet:
             messagebox.showinfo("wealihub", "Настройки сохранены.")
 
-        tk.Button(panel, text="Сохранить настройки", command=save, bg=self.ACCENT,
-                  fg="white", activebackground="#7650d8", relief="flat",
-                  padx=14, pady=8, cursor="hand2").pack(anchor="w", padx=16, pady=(0, 16))
+    def save_button(self):
+        tk.Button(self.body, text="Сохранить настройки", command=self.save_config,
+                  bg=self.ACCENT, fg="white", activebackground="#7650d8",
+                  relief="flat", padx=18, pady=10, cursor="hand2",
+                  font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=12)
 
-    def page_logs(self):
-        self._heading("Журнал событий", "Локальная история действий приложения.")
-        frame = tk.Frame(self.content, bg=self.PANEL)
-        frame.pack(fill="both", expand=True)
-        text = tk.Text(frame, bg="#0e1626", fg="#cbd5e1", insertbackground=self.TEXT,
-                       relief="flat", font=("Consolas", 9), wrap="word")
-        scroll = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
-        text.configure(yscrollcommand=scroll.set)
-        text.pack(side="left", fill="both", expand=True, padx=(10, 0), pady=10)
-        scroll.pack(side="right", fill="y", padx=8, pady=10)
-        if self.log_path.exists():
-            text.insert("1.0", self.log_path.read_text(encoding="utf-8", errors="replace"))
-        else:
-            text.insert("1.0", "Журнал пока пуст.")
-        text.configure(state="disabled")
+    def page_dashboard(self):
+        self.heading("Обзор системы", "Настольный центр управления конфигурациями wealihub 2.0.0.")
+        cards = tk.Frame(self.body, bg=self.BG)
+        cards.pack(fill="x", pady=(0, 14))
+        for title, value, note in [
+            ("Версия", "2.0.0", "Целевая версия проекта"),
+            ("Профили", str(len(self.store.list_profiles())), "Сохранённые конфигурации"),
+            ("Модули", str(len(self.modules.get_modules())), "Найдено манифестов"),
+        ]:
+            c = tk.Frame(cards, bg=self.PANEL, highlightthickness=1, highlightbackground=self.BORDER)
+            c.pack(side="left", fill="both", expand=True, padx=(0, 10))
+            tk.Label(c, text=title.upper(), bg=self.PANEL, fg=self.MUTED,
+                     font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=15, pady=(13, 5))
+            tk.Label(c, text=value, bg=self.PANEL, fg=self.TEXT,
+                     font=("Segoe UI", 22, "bold")).pack(anchor="w", padx=15)
+            tk.Label(c, text=note, bg=self.PANEL, fg=self.MUTED,
+                     font=("Segoe UI", 8)).pack(anchor="w", padx=15, pady=(3, 13))
+        p = self.panel(title="Быстрый доступ")
+        for label, target in [("Открыть Farming", "Farming"), ("Открыть Stands", "Stands"),
+                              ("Открыть Player", "Player"), ("Управление профилями", "Profiles")]:
+            tk.Button(p, text=label + "  →", command=lambda x=target: self.show_page(x),
+                      bg=self.PANEL2, fg=self.TEXT, relief="flat", anchor="w",
+                      padx=12, pady=9, cursor="hand2").pack(fill="x", padx=14, pady=3)
+        note = self.panel(title="Режим работы")
+        tk.Label(note, text="Сейчас приложение управляет и сохраняет настройки. Подключение игровой логики предназначено для собственной игры через Roblox Studio и официальные API.",
+                 bg=self.PANEL, fg=self.MUTED, wraplength=850, justify="left",
+                 font=("Segoe UI", 9)).pack(anchor="w", padx=16, pady=(0, 14))
 
+    def page_farming(self):
+        self.heading("Farming", "Параметры фарма и продажи. Изменения сохраняются в локальную конфигурацию.")
+        p = self.panel(title="Сбор предметов")
+        self.check(p, "farming", "enabled", "Включить профиль Farming")
+        self.choice(p, "farming", "travel_method", "Travel Method", ["Teleport", "Mixed", "Tween"])
+        self.slider(p, "farming", "mixed_threshold", "Mixed: порог количества предметов", 1, 20)
+        self.check(p, "farming", "item_esp", "Item ESP")
+        self.slider(p, "farming", "item_esp_size", "Item ESP Size", 1, 40)
+        p = self.panel(title="Продажа и ресурсы")
+        self.check(p, "farming", "auto_sell", "Auto Sell")
+        self.choice(p, "farming", "sell_mode", "Auto Sell Mode", ["Stack Limit", "After Pickup"])
+        self.choice(p, "farming", "stack_limit_mode", "Stack Limit", ["Automatic", "Configured"])
+        self.slider(p, "farming", "stack_limit", "Значение лимита (для Configured)", 1, 100)
+        self.check(p, "farming", "auto_buy_lucky", "Auto Buy Lucky Arrow")
+        self.slider(p, "farming", "lucky_target", "Целевое количество Lucky Arrow", 1, 9)
+        self.check(p, "farming", "server_hop", "Server Hop после окончания предметов")
+        p = self.panel(title="Задания и прогресс")
+        self.check(p, "farming", "quest_farm", "Quest Farm")
+        self.choice(p, "farming", "quest", "Задание", ["", "Story Quest", "Daily Quest", "Other"])
+        self.check(p, "farming", "npc_farm", "Direct NPC Farm")
+        self.choice(p, "farming", "npc", "NPC", ["", "NPC 1", "NPC 2", "NPC 3"])
+        self.check(p, "farming", "auto_prestige", "Auto Prestige")
+        self.check(p, "farming", "auto_leave_p3_l50", "Auto Leave on Max P3 L50")
+        self.save_button()
+
+    def page_stands(self):
+        self.heading("Stands", "Настройки выбора стендов, сохранения скинов и развития.")
+        p = self.panel(title="Stand Farm")
+        self.check(p, "stands", "enabled", "Включить Stand Farm")
+        self.choice(p, "stands", "target_stand", "Target Stand", ["", "Stand A", "Stand B", "Stand C", "Random"])
+        self.check(p, "stands", "keep_shinies", "Keep Shinies")
+        self.check(p, "stands", "keep_any_shiny", "Keep Any Shiny")
+        self.check(p, "stands", "skip_current_shiny", "Skip Current Shiny (ручной флаг)")
+        self.choice(p, "stands", "resource_method", "Получение ресурсов", ["Shop", "Farm and use"])
+        self.check(p, "stands", "server_hop_if_empty", "Server Hop If No Items")
+        p = self.panel(title="Evolution")
+        self.check(p, "stands", "auto_requiem", "Auto Requiem")
+        self.check(p, "stands", "stand_evolution", "Stand Evolution")
+        self.choice(p, "stands", "evolution_target", "Evolution Target", ["", "Requiem", "Other"])
+        self.save_button()
+
+    def page_player(self):
+        self.heading("Player", "Числовые параметры персонажа. Здесь настраивается профиль, не выполняется управление сторонней игрой.")
+        p = self.panel(title="Movement")
+        self.slider(p, "player", "walk_speed", "Walk Speed", 1, 100)
+        self.check(p, "player", "fly_enabled", "Fly")
+        self.slider(p, "player", "fly_speed", "Fly Speed", 1, 200)
+        self.slider(p, "player", "jump_height", "Jump Height", 1, 50, 0.1)
+        p = self.panel(title="Pickup")
+        self.check(p, "player", "money_pickup", "Money Pickup")
+        self.save_button()
+
+    def page_profiles(self):
+        self.heading("Профили аккаунтов", "Сохраняй конфигурации отдельно и применяй их к нужному аккаунту.")
+        p = self.panel(title="Сохранить текущую конфигурацию")
+        name = tk.StringVar()
+        row = tk.Frame(p, bg=self.PANEL)
+        row.pack(fill="x", padx=16, pady=(0, 12))
+        tk.Entry(row, textvariable=name, bg=self.PANEL2, fg=self.TEXT, insertbackground=self.TEXT,
+                 relief="flat", font=("Segoe UI", 10)).pack(side="left", fill="x", expand=True, ipady=8)
+        def save_profile():
+            self.save_config(quiet=True)
+            try:
+                path = self.store.save_profile(name.get(), self.config)
+            except ValueError as exc:
+                messagebox.showerror("Профили", str(exc)); return
+            self.log(f"Создан профиль {path.stem}")
+            self.status.set(f"Профиль {path.stem} сохранён")
+            self.show_page("Profiles")
+        tk.Button(row, text="Сохранить", command=save_profile, bg=self.ACCENT, fg="white",
+                  relief="flat", padx=15, pady=8).pack(side="left", padx=(8, 0))
+        p = self.panel(title="Сохранённые профили")
+        names = self.store.list_profiles()
+        if not names:
+            tk.Label(p, text="Пока нет сохранённых профилей.", bg=self.PANEL, fg=self.MUTED).pack(anchor="w", padx=16, pady=12)
+        for profile in names:
+            line = tk.Frame(p, bg=self.PANEL2)
+            line.pack(fill="x", padx=14, pady=4)
+            tk.Label(line, text=profile, bg=self.PANEL2, fg=self.TEXT,
+                     font=("Segoe UI", 9, "bold")).pack(side="left", padx=12, pady=10)
+            def apply(n=profile):
+                try:
+                    self.config = self.store.load_profile(n)
+                    self.store.save(self.config)
+                    self.store.save_session(self.config)
+                    self.log(f"Применён профиль {n}")
+                    self.status.set(f"Применён профиль {n}")
+                    messagebox.showinfo("Профили", f"Профиль «{n}» применён.")
+                except (OSError, ValueError, json.JSONDecodeError) as exc:
+                    messagebox.showerror("Профили", str(exc))
+            tk.Button(line, text="Применить", command=apply, bg=self.PANEL, fg=self.TEXT,
+                      relief="flat", padx=10).pack(side="right", padx=5, pady=5)
+            tk.Button(line, text="Удалить", command=lambda n=profile: self.delete_profile(n),
+                      bg=self.PANEL, fg="#ef6474", relief="flat", padx=10).pack(side="right", padx=5, pady=5)
+
+    def delete_profile(self, name):
+        if messagebox.askyesno("Удалить профиль", f"Удалить «{name}»?"):
+            self.store.delete_profile(name)
+            self.log(f"Удалён профиль {name}")
+            self.show_page("Profiles")
+
+    def page_modules(self):
+        self.heading("Модули", "Обнаружение манифестов и сохранение состояния переключателей.")
+        for item in self.modules.get_modules():
+            p = self.panel()
+            tk.Label(p, text=item.get("name", item["id"]), bg=self.PANEL, fg=self.TEXT,
+                     font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=15, pady=(10, 2))
+            tk.Label(p, text=item.get("description", "Без описания"), bg=self.PANEL,
+                     fg=self.MUTED).pack(anchor="w", padx=15, pady=(0, 8))
+            var = tk.BooleanVar(value=self.modules.is_enabled(item["id"]))
+            tk.Checkbutton(p, text="Включён в конфигурации", variable=var,
+                           command=lambda mid=item["id"], v=var: self.toggle_module(mid, v),
+                           bg=self.PANEL, fg=self.GREEN, selectcolor=self.PANEL2,
+                           activebackground=self.PANEL).pack(anchor="w", padx=12, pady=(0, 8))
+
+    def toggle_module(self, module_id, variable):
+        self.modules.toggle(module_id, variable.get())
+        self.log(f"Состояние манифеста {module_id}: {variable.get()}")
+        self.status.set("Состояние модуля сохранено")
+
+    def page_settings(self):
+        self.heading("Settings", "Общие параметры приложения и сохранения состояния.")
+        p = self.panel(title="Recovery")
+        self.check(p, "settings", "anti_afk", "Anti AFK (параметр профиля)")
+        self.check(p, "settings", "auto_rejoin", "Auto Rejoin (параметр профиля)")
+        self.check(p, "settings", "auto_execute", "Auto Execute (параметр профиля)")
+        p = self.panel(title="Rendering profile")
+        self.check(p, "settings", "remove_map", "Remove Map")
+        self.check(p, "settings", "disable_3d", "Disable 3D Rendering")
+        self.check(p, "settings", "fps_limit", "Limit FPS")
+        self.slider(p, "settings", "fps", "FPS Limit", 10, 240)
+        self.check(p, "settings", "fps_booster", "FPS Booster")
+        self.save_button()
 
     def page_developer(self):
-        self._heading("Developer Console", "Управление лицензиями и ключами wealihub.")
-        panel = tk.Frame(self.content, bg=self.PANEL, highlightthickness=1,
-                         highlightbackground=self.BORDER)
-        panel.pack(fill="x", pady=6)
-        tk.Label(panel, text="Панель разработчика", bg=self.PANEL, fg=self.TEXT,
-                 font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=18, pady=(16, 5))
-        tk.Label(
-            panel,
-            text="Создавай ключи на 1, 7, 15, 30 дней или бессрочно, проверяй статусы и отзы́вай лицензии.",
-            bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 9), wraplength=700, justify="left"
-        ).pack(anchor="w", padx=18, pady=(0, 14))
-        tk.Button(
-            panel, text="Открыть управление ключами", command=self.open_developer_console,
-            bg=self.ACCENT, fg="white", relief="flat", padx=16, pady=10,
-            activebackground="#7650d8", cursor="hand2"
-        ).pack(anchor="w", padx=18, pady=(0, 16))
-        tk.Label(
-            self.content,
-            text="Для автоматического запуска локального API задай WEALIHUB_ADMIN_PASSWORD перед запуском приложения.",
-            bg=self.BG, fg=self.MUTED, font=("Segoe UI", 8), wraplength=760, justify="left"
-        ).pack(anchor="w", pady=10)
+        self.heading("Developer", "Управление лицензиями и ключами.")
+        p = self.panel(title="Developer Console")
+        tk.Label(p, text="Генерация ключей на 1, 7, 15, 30 дней или бессрочно; просмотр и отзыв.",
+                 bg=self.PANEL, fg=self.MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+        tk.Button(p, text="Открыть Developer Console", command=self.open_developer,
+                  bg=self.ACCENT, fg="white", relief="flat", padx=14, pady=9).pack(anchor="w", padx=16, pady=(0, 15))
 
-    def open_developer_console(self):
+    def open_developer(self):
         window = tk.Toplevel(self.root)
         try:
             DeveloperConsole(window)
@@ -443,30 +384,39 @@ class WealiHubApp:
             window.destroy()
             messagebox.showerror("Developer Console", str(exc))
 
+    def page_logs(self):
+        self.heading("Logs", "Локальная история действий приложения.")
+        p = self.panel(title="Последние события")
+        try:
+            lines = self.log_path.read_text(encoding="utf-8").splitlines()[-100:]
+        except OSError:
+            lines = []
+        text = tk.Text(p, bg=self.PANEL2, fg=self.TEXT, insertbackground=self.TEXT,
+                       relief="flat", height=22, wrap="word")
+        text.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        text.insert("1.0", "\n".join(lines) if lines else "Пока нет событий.")
+        text.configure(state="disabled")
+
     def page_about(self):
-        self._heading("О приложении", "wealihub — самостоятельный локальный Desktop Manager.")
-        panel = tk.Frame(self.content, bg=self.PANEL, highlightthickness=1, highlightbackground=self.BORDER)
-        panel.pack(fill="x")
-        for line, color, size in [
-            ("wealihub", self.TEXT, 18),
-            ("Version 1.1.0", self.ACCENT, 10),
-            ("Модульная оболочка, локальные настройки и журнал событий.", self.MUTED, 9),
-            ("Интеграции с Roblox здесь не активированы.", self.MUTED, 9),
-        ]:
-            tk.Label(panel, text=line, bg=self.PANEL, fg=color,
-                     font=("Segoe UI", size, "bold" if size > 10 else "normal")).pack(anchor="w", padx=18, pady=5)
-        tk.Label(panel, text="© wealihub project", bg=self.PANEL, fg="#667590",
-                 font=("Segoe UI", 8)).pack(anchor="w", padx=18, pady=(8, 16))
+        self.heading("О приложении", "wealihub 2.0.0 — Desktop Control Center.")
+        p = self.panel()
+        tk.Label(p, text="wealihub 2.0.0", bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 20, "bold")).pack(anchor="w", padx=18, pady=(16, 5))
+        tk.Label(p, text="Настройки и профили работают локально. Игровая интеграция не активируется из этого приложения.",
+                 bg=self.PANEL, fg=self.MUTED, wraplength=850, justify="left").pack(anchor="w", padx=18, pady=(0, 16))
 
     def log(self, message):
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        with self.log_path.open("a", encoding="utf-8") as file:
-            file.write(f"[{stamp}] {message}\n")
+        with self.log_path.open("a", encoding="utf-8") as stream:
+            stream.write(f"[{stamp}] {message}\n")
 
-    def _read_recent_logs(self, count):
-        if not self.log_path.exists():
-            return []
-        return self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-count:]
+    def close(self):
+        try:
+            self.store.save(self.config)
+            self.store.save_session(self.config)
+        finally:
+            self.root.destroy()
 
 
 def main():
@@ -475,7 +425,8 @@ def main():
     except OSError as exc:
         print(f"wealihub key API could not start: {exc}")
     root = tk.Tk()
-    WealiHubApp(root)
+    app = WealiHubApp(root)
+    root.protocol("WM_DELETE_WINDOW", app.close)
     root.mainloop()
 
 
