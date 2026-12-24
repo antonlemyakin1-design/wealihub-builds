@@ -178,6 +178,8 @@ class RuntimeRegistry:
     ) -> dict[str, Any]:
         if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence < 1:
             raise RuntimeRegistryError("Heartbeat sequence must be a positive integer.")
+        if not isinstance(reported_config_version, int) or isinstance(reported_config_version, bool) or reported_config_version < 0:
+            raise RuntimeRegistryError("Reported config version must be a non-negative integer.")
         current_time = int(time.time()) if now is None else int(now)
         with self._session() as db:
             row = self._authenticate(db, runtime_id, token)
