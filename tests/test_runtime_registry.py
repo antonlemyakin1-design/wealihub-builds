@@ -78,6 +78,8 @@ class RuntimeRegistryTests(unittest.TestCase):
             validate_runtime_config({"farming": {"lucky_target": 100}})
         with self.assertRaises(RuntimeRegistryError):
             validate_runtime_config({"settings": {"auto_rejoin": "yes"}})
+        with self.assertRaises(RuntimeRegistryError):
+            validate_runtime_config({"farming": {"sell_mode": "execute"}})
 
 
 if __name__ == "__main__":
