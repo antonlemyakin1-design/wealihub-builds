@@ -1,0 +1,8 @@
+{
+  "id": "auto_farm",
+  "name": "Auto Farm",
+  "description": "Профиль автоматического сбора ресурсов для собственной Roblox Studio-игры; требуется серверная интеграция.",
+  "category": "Gameplay",
+  "version": "1.0",
+  "integration": "roblox_studio_only"
+}
