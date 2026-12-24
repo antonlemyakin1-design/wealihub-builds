@@ -9,7 +9,7 @@ The developer console creates keys for exactly:
 - 30 days
 - Forever
 
-The expiry timestamp is calculated by the API using server UTC time. A forever key has a null expiry. Revoked keys stop validating. Runtime validation returns validity, server time, expiry and remaining seconds.
+The selected duration starts on the first successful activation, not when you generate the key. The API calculates expiry using server UTC time and stores the activation timestamp, so unused keys do not lose time. A forever key has no expiry. Revoked keys stop validating. Runtime validation returns validity, server time, activation time, expiry and remaining seconds.
 
 ## Roblox Studio example
 
