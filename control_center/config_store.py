@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import os
 import tempfile
@@ -73,12 +74,12 @@ class ConfigStore:
 
     @staticmethod
     def _merge(default: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
-        result = dict(default)
+        result = copy.deepcopy(default)
         for key, value in incoming.items():
             if key in result and isinstance(result[key], dict) and isinstance(value, dict):
                 result[key] = ConfigStore._merge(result[key], value)
             else:
-                result[key] = value
+                result[key] = copy.deepcopy(value)
         return result
 
     @staticmethod
