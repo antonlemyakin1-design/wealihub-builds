@@ -7,6 +7,7 @@ import os
 import secrets
 import sqlite3
 import time
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -56,6 +57,20 @@ def connect() -> sqlite3.Connection:
     db.commit()
     return db
 
+@contextmanager
+def connection():
+    """Yield a SQLite connection and always close its file handle."""
+    db = connect()
+    try:
+        yield db
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
 
 def issue_key(label: str, days: int | None) -> tuple[str, dict]:
     if days is not None and days not in ALLOWED_DURATIONS:
@@ -64,7 +79,7 @@ def issue_key(label: str, days: int | None) -> tuple[str, dict]:
     now = int(time.time())
     duration_value = days if days is not None else -1
     key_id = secrets.token_hex(8)
-    with connect() as db:
+    with connection() as db:
         db.execute(
             """INSERT INTO license_keys
                (id,key_hash,label,created_at,expires_at,revoked_at,duration_days,activated_at)
@@ -80,7 +95,7 @@ def issue_key(label: str, days: int | None) -> tuple[str, dict]:
 
 def list_keys() -> list[dict]:
     now = int(time.time())
-    with connect() as db:
+    with connection() as db:
         rows = db.execute(
             """SELECT id,label,created_at,expires_at,revoked_at,duration_days,activated_at
                FROM license_keys ORDER BY created_at DESC"""
@@ -107,7 +122,7 @@ def list_keys() -> list[dict]:
 
 
 def revoke_key(key_id: str) -> bool:
-    with connect() as db:
+    with connection() as db:
         cur = db.execute(
             "UPDATE license_keys SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
             (int(time.time()), key_id),
@@ -119,7 +134,7 @@ def verify_key(raw_key: str) -> dict:
     if not raw_key or len(raw_key) > 160:
         return {"valid": False, "reason": "invalid_key"}
     now = int(time.time())
-    with connect() as db:
+    with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
             """SELECT expires_at,revoked_at,duration_days,activated_at
