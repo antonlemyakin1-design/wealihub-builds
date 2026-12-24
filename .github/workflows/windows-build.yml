@@ -4,13 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - "**/*.py"
-      - "modules/**"
-      - "data/**"
-      - "README.md"
-      - "DEVELOPER_CONSOLE.md"
-      - ".github/workflows/windows-build.yml"
 
 jobs:
   windows-build:
