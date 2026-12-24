@@ -34,6 +34,8 @@ class RuntimeRegistryTests(unittest.TestCase):
         with self.assertRaises(RuntimeRegistryError):
             self.registry.heartbeat(runtime_id, token, 0, now=1002)
         with self.assertRaises(RuntimeRegistryError):
+            self.registry.heartbeat(runtime_id, token, 2, reported_config_version=-1, now=1002)
+        with self.assertRaises(RuntimeRegistryError):
             self.registry.heartbeat(runtime_id, token, 0, now=1002)
 
     def test_heartbeat_returns_new_typed_config(self):
