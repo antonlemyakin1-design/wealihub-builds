@@ -389,6 +389,8 @@ class WealiHubApp:
 
     def _runtime_api_request(self, path: str, method: str = "GET", payload: dict | None = None):
         host = os.environ.get("WEALIHUB_API_HOST", "127.0.0.1")
+        if host in {"0.0.0.0", "::"}:
+            host = "127.0.0.1"
         port = os.environ.get("WEALIHUB_API_PORT", "8765")
         base = f"http://{host}:{port}"
         if not self.runtime_admin_token:
