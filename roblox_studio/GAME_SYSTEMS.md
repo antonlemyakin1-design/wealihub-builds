@@ -7,7 +7,6 @@ The Game Systems page in the desktop app stores a local configuration profile. I
 These modules are intended only for an experience the project owner controls in Roblox Studio, using server-authoritative game logic and documented Roblox APIs.
 
 - **Auto Farm** — configuration placeholder for a legitimate resource/reward loop implemented by the experience server.
-- **PvP Training** — configuration placeholder for a training arena, practice targets and non-production test telemetry. It does not automate combat or target other players.
 - **SBR Mode** — configuration placeholder for an owned game's queue, lobby and match lifecycle.
 - **Auto Sell** — configuration placeholder for server-validated inventory sorting and sale rules.
 
@@ -15,7 +14,7 @@ These modules are intended only for an experience the project owner controls in 
 
 The desktop app stores these options under `game_systems` in `data/settings.json`:
 
-- `auto_farm`, `pvp_training`, `sbr_mode`, `auto_sell`: booleans
+- `auto_farm`, `sbr_mode`, `auto_sell`: booleans
 - `farm_target`: `Resources`, `Quest Rewards`, or `Training NPCs`
 - `sell_limit`: `Common`, `Uncommon`, `Rare`, or `Epic`
 
