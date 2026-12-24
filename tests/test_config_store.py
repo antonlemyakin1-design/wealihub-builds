@@ -47,9 +47,15 @@ class ConfigStoreTests(unittest.TestCase):
         self.store.clear_session()
         self.assertIsNone(self.store.restore_session())
 
-    def test_unknown_profile_name_is_rejected(self):
-        with self.assertRaises(ValueError):
-            self.store.save_profile("   ", DEFAULT_CONFIG)
+    def test_unknown_or_unsafe_profile_names_are_rejected(self):
+        for name in ("   ", "../outside", "..\\outside", "name/child"):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    self.store.save_profile(name, DEFAULT_CONFIG)
+                with self.assertRaises(ValueError):
+                    self.store.load_profile(name)
+                with self.assertRaises(ValueError):
+                    self.store.delete_profile(name)
 
 
 if __name__ == "__main__":
