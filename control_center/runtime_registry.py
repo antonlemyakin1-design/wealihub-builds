@@ -71,12 +71,29 @@ def validate_runtime_config(value: dict[str, Any]) -> dict[str, Any]:
     farming = result["farming"]
     if farming["travel_method"] not in {"Teleport", "Mixed", "Tween"}:
         raise RuntimeRegistryError("farming.travel_method is not supported.")
+    if farming["sell_mode"] not in {"Stack Limit", "After Pickup"}:
+        raise RuntimeRegistryError("farming.sell_mode is not supported.")
+    if farming["stack_limit_mode"] not in {"Automatic", "Configured"}:
+        raise RuntimeRegistryError("farming.stack_limit_mode is not supported.")
+    if not 1 <= farming["stack_limit"] <= 100:
+        raise RuntimeRegistryError("farming.stack_limit must be between 1 and 100.")
+    if farming["quest"] not in {"", "Story Quest", "Daily Quest", "Other"}:
+        raise RuntimeRegistryError("farming.quest is not supported.")
+    if farming["npc"] not in {"", "NPC 1", "NPC 2", "NPC 3"}:
+        raise RuntimeRegistryError("farming.npc is not supported.")
     if farming["mixed_threshold"] < 1 or farming["mixed_threshold"] > 100:
         raise RuntimeRegistryError("farming.mixed_threshold must be between 1 and 100.")
     if not 1 <= farming["lucky_target"] <= 9:
         raise RuntimeRegistryError("farming.lucky_target must be between 1 and 9.")
     if not 1 <= farming["item_esp_size"] <= 64:
         raise RuntimeRegistryError("farming.item_esp_size must be between 1 and 64.")
+    stands = result["stands"]
+    if stands["target_stand"] not in {"", "Stand A", "Stand B", "Stand C", "Random"}:
+        raise RuntimeRegistryError("stands.target_stand is not supported.")
+    if stands["resource_method"] not in {"Shop", "Farm and use"}:
+        raise RuntimeRegistryError("stands.resource_method is not supported.")
+    if stands["evolution_target"] not in {"", "Requiem", "Other"}:
+        raise RuntimeRegistryError("stands.evolution_target is not supported.")
     player = result["player"]
     if not 0 <= player["walk_speed"] <= 500:
         raise RuntimeRegistryError("player.walk_speed must be between 0 and 500.")
