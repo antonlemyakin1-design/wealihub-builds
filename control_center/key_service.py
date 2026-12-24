@@ -18,6 +18,7 @@ HOST = os.environ.get("WEALIHUB_API_HOST", "127.0.0.1")
 PORT = int(os.environ.get("WEALIHUB_API_PORT", "8765"))
 ADMIN_TOKENS: dict[str, float] = {}
 TOKEN_TTL = 8 * 60 * 60
+ALLOWED_DURATIONS = {1, 7, 15, 30}
 
 
 def digest(value: str) -> str:
@@ -43,16 +44,21 @@ def connect() -> sqlite3.Connection:
 
 
 def issue_key(label: str, days: int | None) -> tuple[str, dict]:
+    if days is not None and days not in ALLOWED_DURATIONS:
+        raise ValueError("Duration must be 1, 7, 15, 30 days or forever.")
     raw_key = "WH-" + secrets.token_urlsafe(32)
     now = int(time.time())
-    expires = now + days * 86400 if days else None
+    expires = now + days * 86400 if days is not None else None
     key_id = secrets.token_hex(8)
     with connect() as db:
         db.execute(
             "INSERT INTO license_keys(id,key_hash,label,created_at,expires_at,revoked_at) VALUES(?,?,?,?,?,NULL)",
             (key_id, digest(raw_key), label[:80], now, expires),
         )
-    return raw_key, {"id": key_id, "label": label[:80], "created_at": now, "expires_at": expires, "status": "active"}
+    return raw_key, {
+        "id": key_id, "label": label[:80], "created_at": now,
+        "expires_at": expires, "duration_days": days, "status": "active"
+    }
 
 
 def list_keys() -> list[dict]:
@@ -79,23 +85,33 @@ def revoke_key(key_id: str) -> bool:
         return cur.rowcount == 1
 
 
-def verify_key(raw_key: str) -> bool:
+def verify_key(raw_key: str) -> dict:
     if not raw_key or len(raw_key) > 160:
-        return False
+        return {"valid": False, "reason": "invalid_key"}
     now = int(time.time())
     with connect() as db:
         row = db.execute(
             "SELECT expires_at,revoked_at FROM license_keys WHERE key_hash=?",
             (digest(raw_key),),
         ).fetchone()
-    return bool(row and row["revoked_at"] is None and (row["expires_at"] is None or row["expires_at"] > now))
+    if not row:
+        return {"valid": False, "reason": "invalid_key", "server_time": now}
+    if row["revoked_at"] is not None:
+        return {"valid": False, "reason": "revoked", "server_time": now}
+    expires_at = row["expires_at"]
+    if expires_at is not None and expires_at <= now:
+        return {"valid": False, "reason": "expired", "server_time": now, "expires_at": expires_at}
+    return {
+        "valid": True, "reason": "ok", "server_time": now,
+        "expires_at": expires_at, "remaining_seconds": (expires_at - now) if expires_at else None,
+        "perpetual": expires_at is None
+    }
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "wealihub-key-api/1.0"
+    server_version = "wealihub-key-api/1.1"
 
     def log_message(self, fmt, *args):
-        # Avoid writing credentials or key material to console logs.
         print("[wealihub-api]", fmt % args)
 
     def send_json(self, status: int, payload: dict):
@@ -142,19 +158,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"token": token, "expires_in": TOKEN_TTL})
 
         if path == "/runtime/verify":
-            valid = verify_key(str(data.get("key", "")))
-            return self.send_json(200, {"valid": valid})
+            return self.send_json(200, verify_key(str(data.get("key", ""))))
 
         if not self.admin_ok():
             return self.send_json(401, {"error": "Authentication required"})
 
         if path == "/admin/keys":
             label = str(data.get("label", "Unlabelled")).strip() or "Unlabelled"
-            days_value = data.get("days")
-            days = int(days_value) if days_value not in (None, "", 0, "0") else None
-            if days is not None and not 1 <= days <= 3650:
-                return self.send_json(400, {"error": "days must be between 1 and 3650"})
-            raw, metadata = issue_key(label, days)
+            raw_days = data.get("days")
+            days = None if raw_days in (None, "", 0, "0", "forever") else int(raw_days)
+            try:
+                raw, metadata = issue_key(label, days)
+            except ValueError as exc:
+                return self.send_json(400, {"error": str(exc)})
             return self.send_json(201, {"key": raw, "license": metadata})
 
         if path.startswith("/admin/keys/") and path.endswith("/revoke"):
