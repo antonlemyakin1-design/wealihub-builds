@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import json
@@ -35,7 +36,7 @@ def validate_runtime_config(value: dict[str, Any]) -> dict[str, Any]:
         for key, default_value in default.items():
             field = f"{path}{key}"
             if key not in incoming:
-                result[key] = default_value
+                result[key] = copy.deepcopy(default_value)
                 continue
             candidate = incoming[key]
             if isinstance(default_value, dict):
